@@ -48,6 +48,7 @@ Kolejność linii nie ma znaczenia (poza kolejnością dopisywania do list i now
 - **Usuwanie ofert** dzieje się na końcu, więc `+nowa like stara` i `-stara` razem zmieniają id.
 
 Zwykły tekst wpisany w pole sformatowane zamienia się w dokument Lexical (`**pogrubienie**`, ` / ` rozdziela akapity).
+`one default: attributes` w słowniku działa jak przełącznik: włączenie `default` w jednej ofercie wyłącza je w innych z tymi samymi `attributes`.
 Krótkie nazwy (`cena`) i klucze list są w `data/slownik.impex`.
 
 ## Uruchomienie

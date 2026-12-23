@@ -87,6 +87,7 @@ details pre{background:var(--bg);border:1px solid var(--line);padding:14px;font-
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const START=window.IMPEX;
 const PRE={'Święta':START.script,
+'Codzienne zmiany':'$promo\n  text: Promocja\n  icon: percent\n\n# cena i krótki tekst\nlove-12\n  cena: 119,99\n  dopisek: przez rok\n\n# naklejka na ofercie\nlove-0\n  naklejki += $promo\n\n# promocja jako osobna oferta, od razu wybrana na start\n+love-24-promo like love-24\n  cena = @love-24.cena - 20\n  naklejki += $promo\n  na_start: tak\n',
 'Jedna cena':'love-24\n  cena: 99,99\n',
 'Nowa oferta z istniejącej':'+love-36 like love-24\n  umowa: 36\n  cena = @love-24.cena - 10%\n  dopisek: przez 36 miesięcy\n  descriptions[+Montaż gratis].description: Technik przyjedzie **w 48 godzin**.\n',
 'Tabela':'id | cena | hasło | dopisek\n  love-24 | 94,99 | Hit | \n  love-12 | = @love-24.cena + 20 | |\n  +love-6 like love-12 | 134,99 | Na próbę | przez 6 miesięcy\n',

@@ -50,10 +50,12 @@ pub struct Script {
     pub aliases: Map<str, Path>,
     pub keys: Map<str, str>,
     pub locals: Map<str, Vec<Line>>,
+    /// `one default: attributes`: at most one offer has `default` on among those with equal `attributes`.
+    pub ones: Map<str, str>,
     pub blocks: Vec<Block>,
 }
 
-pub fn Script.new() -> Script { Script { aliases: Map.new(), keys: Map.new(), locals: Map.new(), blocks: [] } }
+pub fn Script.new() -> Script { Script { aliases: Map.new(), keys: Map.new(), locals: Map.new(), ones: Map.new(), blocks: [] } }
 
 priv struct Parser { src: str, at: u64, no: u64 }
 
@@ -352,6 +354,15 @@ pub fn parse(src: str, mut s: Script) fails { Refused } {
             else if p.peek() != 0 { fail p.refuse("po `$$$name` napisz `:` i wartość albo wypisz pola niżej, z wcięciem") }
             open = if lines.len() == 0 { .Local(name.clone()) } else { .Nothing }
             s.locals.insert(move name, move lines)
+            continue
+        }
+        if bare.starts_with("one ") {
+            let _ = p.word("one")
+            let name = p.name()?
+            if !p.eat(':') { fail p.refuse("po nazwie powinien być `:`") }
+            s.ones.insert(move name, p.name()?)
+            if p.peek() != 0 { fail p.refuse("nadmiarowy tekst na końcu linii") }
+            open = .Nothing
             continue
         }
         if bare.starts_with("alias ") || bare.starts_with("key ") {

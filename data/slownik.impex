@@ -4,6 +4,10 @@ alias jednostka: prices[0].suffix
 alias dopisek: prices[0].notice
 alias dla_czytnika: prices[0].accessibleText
 alias hasło: heroText
+alias naklejki: stickers
+alias na_start: default
+alias widoczna_od: visibleFrom
+alias widoczna_do: visibleTo
 alias umowa: attributes[umowa].value.stringValue
 alias telewizja: attributes[tv].value.booleanValue
 
@@ -13,3 +17,6 @@ key prices: prefix
 key descriptions: title
 key actions: text
 key stickers: text
+
+# Tylko jedna oferta wybrana na start wśród tych z takimi samymi atrybutami.
+one default: attributes

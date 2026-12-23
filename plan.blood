@@ -356,6 +356,66 @@ pub fn World.run(mut w: World) fails { Refused } {
     }
     w.doc = move left
     w.reindex()?
+    w.choose_ones()?
+}
+
+/// The last line that wrote `path` of `id` or something inside it; 0 when none did.
+pub fn World.writer(w: World, id: str, path: str) -> u64 {
+    let no: u64 = 0
+    for t in w.log { if t.id == id && (t.path == path || t.path.starts_with("$path/")) { no = t.no } }
+    no
+}
+
+/// Keeps every `one` rule like a radio button: switching one offer on switches the others off.
+/// Lists already broken before the script are left for someone to fix on purpose.
+pub fn World.choose_ones(mut w: World) fails { Refused } {
+    let ones = w.script.ones.clone()
+    ones.for_each { field, by => w.choose_one(field, by)? }
+}
+
+pub fn World.choose_one(mut w: World, field: str, by: str) fails { Refused } {
+    let path = "/${escape(field)}"
+    let groups: Map<str, Vec<u64>> = Map.new()
+    for i in 0..w.doc.len() {
+        if w.doc[i].get_view(field) is .Some(v) { if v.as_bool() == .Some(true) {
+            let texts: Vec<str> = []
+            let g = w.doc[i].get_view(by) ?? std.json.Value.Null
+            for k in 0..g.len() { if g.at_view(k) is .Some(e) { texts.push(e.encode()) } }
+            texts.sort()
+            let key = std.text.join(texts, ",")
+            let list = groups.lookup(key) ?? []
+            list.push(i)
+            groups.insert(move key, move list)
+        } }
+    }
+    let all: Vec<Vec<u64>> = []
+    groups.for_each { _k, list => all.push(list.clone()) }
+    for on in all {
+        if on.len() < 2 { continue }
+        let picked: Vec<u64> = []
+        let moved: u64 = 0
+        for i in on {
+            let id = plain(w.doc[i].get_view("id") ?? std.json.Value.Null)
+            if w.writer(id, path) > 0 { picked.push(i) }
+            moved = std.num.max<u64>(moved, w.writer(id, "/${escape(by)}"))
+        }
+        if picked.len() == 0 {
+            if moved > 0 { fail Refused { no: moved, msg: "po tej zmianie dwie oferty z tym samym `$by` mają włączone `$field`; wskaż jedną" } }
+            continue
+        }
+        let winner = plain(w.doc[picked[0]].get_view("id") ?? std.json.Value.Null)
+        let no = w.writer(winner, path)
+        if picked.len() > 1 {
+            let other = plain(w.doc[picked[1]].get_view("id") ?? std.json.Value.Null)
+            fail Refused { no: std.num.max<u64>(no, w.writer(other, path)), msg: "`$field` może mieć tylko jedna oferta z tym samym `$by`, a skrypt włącza je w `$winner` i `$other`" }
+        }
+        for i in on {
+            if i == picked[0] { continue }
+            let id = plain(w.doc[i].get_view("id") ?? std.json.Value.Null)
+            w.doc[i] = put(w.doc[i], [field.clone()], 0, .Some(std.json.Value.Bool(false)))
+            w.touch(no, id, path)
+        }
+    }
 }
 
 pub fn World.store(mut w: World, id: str, offer: std.json.Value) {
