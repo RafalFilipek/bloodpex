@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8"><title>Skrypt zmian ofert</title>
-<meta name="claude:search" content="Interaktywny edytor zmian w ofertach: po lewej krótki skrypt, po prawej karty ofert, które zmieniają się na żywo. Kliknięcie ceny lub hasła na karcie dopisuje linię do skryptu. Działa jak arkusz kalkulacyjny: kolejność linii nie ma znaczenia. Pokazuje listę zmian, błędy z numerem linii i JSON Patch. Biało-kobaltowy układ narzędzia, alternatywa dla ImpEx.">
+<meta name="claude:search" content="Interaktywny edytor zmian w ofertach: po lewej krótki skrypt, po prawej tabela ofert i ich pól, która zmienia się na żywo, oraz podgląd kart. Kliknięcie wartości dopisuje linię do skryptu. Działa jak arkusz kalkulacyjny: kolejność linii nie ma znaczenia. Pokazuje listę zmian, błędy z numerem linii i JSON Patch. Biało-kobaltowy układ narzędzia, alternatywa dla ImpEx.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@600&display=swap">
 <style>
@@ -41,10 +41,16 @@ header h1{font-size:clamp(32px,4.4vw,44px)}header p{margin:0;max-width:56ch}
 .edit{all:unset;cursor:text;border-bottom:1px dashed var(--soft)}.edit:focus-visible{outline:3px solid var(--link)}.edit:hover{border-bottom-color:var(--link);border-bottom-style:solid}
 .fx{display:block;font:14px/1.4 var(--mono);color:light-dark(#a1007a,#ff8fdc);overflow-wrap:anywhere}.card .src{outline:3px solid light-dark(#a1007a,#ff8fdc);outline-offset:3px;border-radius:2px}
 .card input{font:inherit;width:100%;border:2px solid var(--co);background:var(--bg);color:var(--ink);padding:4px;font-size:18px}
+.grid{border:1px solid var(--line);max-height:572px;overflow:auto}.grid table{border-collapse:separate;border-spacing:0;font:14px/1.45 var(--mono)}
+.grid th,.grid td{text-align:left;vertical-align:top;padding:9px 12px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:96px;max-width:250px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.grid td .edit,.grid td .was,.grid td .fx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grid thead th{position:sticky;top:0;background:var(--zone);z-index:1;font-weight:600}.grid tbody th,.grid thead th:first-child{position:sticky;left:0;background:var(--bg);min-width:96px}.grid thead th:first-child{z-index:2;background:var(--zone)}
+.grid td.on{background:var(--new)}.grid td.src{outline:3px solid light-dark(#a1007a,#ff8fdc);outline-offset:-3px}.grid td .fx{font-size:13px}.grid tr.fresh th{color:var(--link)}.grid tr.gone{text-decoration:line-through;color:var(--soft)}
+.grid .edit{display:block;width:100%;min-height:24px;border:0}.grid td:hover .edit{text-decoration:underline dashed}.grid small{display:block;font-size:13px;font-weight:400;color:var(--soft)}.grid input{font:inherit;width:100%;border:2px solid var(--co);background:var(--bg);color:var(--ink);padding:4px;font-size:16px}
+.t-c.nil{user-select:none}[hidden]{display:none!important}
 .bar{justify-content:space-between;margin-bottom:12px}
 @media(max-width:820px){.work{grid-template-columns:minmax(0,1fr)}.ed{height:400px}}
 </style>
-<header class="band"><div class="in"><h1>Skrypt zmian ofert</h1><p>Napisz, co ma się zmienić, albo kliknij wartość na karcie. Wpis od „=” to formuła, np. = @love-24.cena + 20. Dane są przykładowe.</p></div></header>
+<header class="band"><div class="in"><h1>Skrypt zmian ofert</h1><p>Napisz, co ma się zmienić, albo kliknij wartość w tabeli. Wpis od „=” to formuła, np. = @love-24.cena + 20. Dane są przykładowe.</p></div></header>
 <main class="band"><div class="in">
 <div class="pre" id="presets" aria-label="Przykłady"></div>
 <div class="work">
@@ -53,7 +59,8 @@ header h1{font-size:clamp(32px,4.4vw,44px)}header p{margin:0;max-width:56ch}
 <p id="say" role="status">Uruchamiam silnik…</p></section>
 <section aria-label="Oferty"><div class="row bar"><div class="row"><button id="before" aria-pressed="false">Przed</button><button id="after" aria-pressed="true">Po zmianach</button><button id="mix">Przetasuj linie</button></div>
 <div class="row"><button id="commit" class="go">Zastosuj</button><button id="reset">Od nowa</button></div></div>
-<div class="cards" id="cards"></div></section>
+<div class="row bar"><div class="row"><button id="v-grid" aria-pressed="true">Pola</button><button id="v-cards" aria-pressed="false">Podgląd kart</button></div><button id="all" aria-pressed="false">Wszystkie pola</button></div>
+<div id="offers"><div class="grid" id="grid" tabindex="0" aria-label="Tabela pól"></div><div class="cards" id="cards" hidden></div></div></section>
 </div></div></main>
 
 <style>
@@ -92,7 +99,7 @@ const RULES=[['Id wskazuje ofertę','Pod nim, z wcięciem, tylko to, co się zmi
 ['Nawias znajduje element po nazwie','Kolejność na liście przestaje mieć znaczenie. `[+nazwa]` go utworzy.','prices[potem].amount: 119,99\nstickers += $gwiazdka'],
 ['Gwiazdka to wszystkie oferty','Wygrywa zapis bardziej szczegółowy: konkretne id, potem warunek, na końcu sama gwiazdka.','* if umowa = 24 and cena > 100\n  hasło: Hit']];
 const TABS=[['script','Zmiany'],['dictionary','Słownik'],['doc','Oferty (JSON)']];
-let st={tab:'script',script:START.script,dictionary:START.dictionary,doc:START.doc},view='after',reply=null,lit=0,eng=null,timer=0;
+let st={tab:'script',script:START.script,dictionary:START.dictionary,doc:START.doc},view='after',look='grid',all=false,reply=null,lit=0,eng=null,timer=0;
 try{const s=localStorage.getItem('impex-sheet');if(s)st.script=s}catch{}
 const clone=x=>JSON.parse(JSON.stringify(x)),enc=new TextEncoder,dec=new TextDecoder;
 
@@ -119,15 +126,25 @@ function card(o,ch,cls){const hit=p=>ch.find(c=>c.path!==''&&(c.path===p||p.star
  <ul>${(o.descriptions||[]).map((d,i)=>`<li>${f(`/descriptions/${i}/title`,d.title)}${d.description?`<small>${f(`/descriptions/${i}/description`,rich(d.description))}</small>`:''}</li>`).join('')}</ul>
  <div class="act">${(o.actions||[]).map(a=>esc(a.text)).join(', ')}</div></article>`}
 
+// Every leaf of an offer, labelled the way a script would address it.
+function dict(){const al={},key={};for(const l of st.dictionary.split('\n')){let m=/^alias\s+([^\s:]+)\s*:\s*(.+?)\s*$/.exec(l);if(m)al[m[2]]=m[1];m=/^key\s+([^\s:]+)\s*:\s*(\S+)/.exec(l);if(m)key[m[1]]=m[2]}return{al,key}}
+function leaves(o,key){const out=new Map;(function w(v,p,l,name){if(v&&typeof v==='object'&&!v.root){if(Array.isArray(v))v.forEach((x,i)=>{const k=x?.[key[name]||'id'];w(x,`${p}/${i}`,`${l}[${k??i}]`,'')});else for(const k in v)w(v[k],`${p}/${k.replace(/~/g,'~0').replace(/\//g,'~1')}`,l?`${l}.${k}`:k,k)}else out.set(l,{p,v})})(o,'','','');out.delete('id');return out}
+const text=v=>v===null?'null':v?.root?rich(v):String(v);
+function table(list,base,ch,gone){const {al,key}=dict(),now=list.map(o=>leaves(o,key)),old=new Map(base.map(o=>[o.id,leaves(o,key)])),born=new Set(ch.filter(c=>c.path===''&&c.kind==='add').map(c=>c.id));
+ const differs=(id,l,x)=>view==='after'&&!born.has(id)&&JSON.stringify(old.get(id)?.get(l)?.v)!==JSON.stringify(x?.v);
+ const cols=new Set(Object.keys(al).filter(l=>now.some(m=>m.has(l))));list.forEach((o,i)=>{for(const l of new Set([...now[i].keys(),...(old.get(o.id)?.keys()||[])]))if(all||differs(o.id,l,now[i].get(l)))cols.add(l)});
+ $('grid').innerHTML=`<table><thead><tr><th scope="col">id</th>${[...cols].map(l=>`<th scope="col">${esc(al[l]||l)}${al[l]?`<small>${esc(l)}</small>`:''}</th>`).join('')}</tr></thead><tbody>${list.map((o,i)=>`<tr class="${born.has(o.id)?'fresh':''}"><th scope="row">${esc(o.id)}${born.has(o.id)?'<small>nowa</small>':''}</th>${[...cols].map(l=>{const x=now[i].get(l),was=old.get(o.id)?.get(l),d=differs(o.id,l,x),fx=x&&view==='after'?formula(o.id,x.p):'',can=view==='after'&&(x||!l.includes('['));
+  const v=x?esc(text(x.v)):'<span class="t-c nil">–</span>';return `<td title="${esc((d&&was?text(was.v)+' → ':'')+(x?text(x.v):''))}" data-id="${esc(o.id)}" data-path="${esc(x?.p||'')}"${d?' class="on"':''}>${d&&was?`<span class="was">${esc(text(was.v))}</span>`:''}${can?`<button class="edit" data-id="${esc(o.id)}" data-f="${esc(al[l]||l)}" data-v="${esc(fx||(x?text(x.v):''))}" aria-label="Zmień: ${esc(al[l]||l)}, ${esc(o.id)}">${v}</button>`:v}${fx?`<span class="fx">${esc(fx)}</span>`:''}</td>`}).join('')}</tr>`).join('')}${gone.map(o=>`<tr class="gone"><th scope="row">${esc(o.id)}<small>usunięta</small></th><td colspan="${cols.size}"></td></tr>`).join('')}</tbody></table>`}
 function draw(){let base=[];try{base=JSON.parse(st.doc)}catch{}
  const ok=reply?.ok,list=view==='after'&&ok?reply.doc:base,ch=ok?reply.changes:[];
  if(Array.isArray(list)){const gone=view==='after'?base.filter?.(o=>!list.some(n=>n.id===o.id))||[]:[];
-  $('cards').innerHTML=list.map(o=>card(o,view==='after'?ch.filter(c=>c.id===o.id):[],view==='after'&&ch.some(c=>c.id===o.id&&c.path===''&&c.kind==='add')?'fresh':'')).join('')+gone.map(o=>card(o,[],'gone')).join('')}
+  $('cards').innerHTML=list.map(o=>card(o,view==='after'?ch.filter(c=>c.id===o.id):[],view==='after'&&ch.some(c=>c.id===o.id&&c.path===''&&c.kind==='add')?'fresh':'')).join('')+gone.map(o=>card(o,[],'gone')).join('');table(list,base,ch,gone)}
+ $('grid').hidden=look!=='grid';$('cards').hidden=look!=='cards';$('all').hidden=look!=='grid';$('v-grid').setAttribute('aria-pressed',look==='grid');$('v-cards').setAttribute('aria-pressed',look==='cards');$('all').setAttribute('aria-pressed',all);
  $('before').setAttribute('aria-pressed',view==='before');$('after').setAttribute('aria-pressed',view==='after');
  $('count').textContent=ok?`Zmiany: ${ch.length}`:'Zmiany: skrypt ma błąd';
  $('log').innerHTML=ch.map(c=>`<li><button data-l="${c.no}"><span>linia ${c.no}</span><code>${esc(c.id+c.path)}</code><span>${c.path===''?(c.kind==='add'?'nowa oferta':'usunięta oferta'):`${c.old!=null?`<s>${esc(plain(c.old))}</s> `:''}${c.new!=null?esc(Array.isArray(c.new)?c.new.map(plain).join(', '):plain(c.new)):c.kind==='remove'?'usunięte':'null'}`}</span></button></li>`).join('');
  $('patch').textContent=ok?JSON.stringify(reply.patch,null,2):'';
- const s=$('say');s.className=ok?'':'bad';s.textContent=!reply?'Uruchamiam silnik…':!ok?(reply.no?`Linia ${reply.no}: `:'')+reply.msg:!ch.length?'Nic do zmiany: oferty już tak wyglądają.':reply.repeatable?'Gotowe. Ponowne uruchomienie niczego nie zepsuje.':'Uwaga: ten skrypt liczy od obecnej wartości, więc drugie uruchomienie zmieni oferty jeszcze raz.';
+ const s=$('say');s.className=ok?'':'bad';s.textContent=!reply?'Uruchamiam silnik…':!ok?(reply.no?`Linia ${reply.no}: `:'')+reply.msg:!ch.length?'Nic do zmiany: oferty już tak wyglądają.':reply.repeatable?'Gotowe. Ponowne uruchomienie niczego nie zepsuje.':'Uwaga: ten skrypt opiera się na obecnych wartościach, więc drugie uruchomienie da inny wynik albo błąd.';
  $('commit').disabled=!ok||!ch.length;paint()}
 async function run(){if(!eng)return;try{reply=ask(st.script)}catch(e){reply={ok:false,no:0,msg:'Silnik się zatrzymał na tym skrypcie. Popraw ostatnią zmianę.'};await boot()}
  try{localStorage.setItem('impex-sheet',st.script)}catch{}draw()}
@@ -151,13 +168,14 @@ $('src').onkeydown=e=>{if(e.key==='Enter'){const a=$('src'),l=a.value.slice(0,a.
 $('before').onclick=()=>{view='before';draw()};$('after').onclick=()=>{view='after';draw()};
 $('mix').onclick=()=>{const L=st.script.split('\n'),B=[];for(const l of L){if(!l.trim())continue;if(/^\s/.test(l)&&B.length)B[B.length-1].push(l);else B.push([l])}
  const mix=a=>{for(let i=a.length-1;i>0;i--){const k=Math.floor(Math.random()*(i+1));[a[i],a[k]]=[a[k],a[i]]}return a};setScript(mix(B.map(b=>[b[0],...mix(b.slice(1))].join('\n'))).join('\n\n')+'\n')};
-const trace=e=>{document.querySelectorAll('.src').forEach(x=>x.classList.remove('src'));const b=e.type==='focusin'||e.type==='pointerover'?e.target.closest('[data-path]'):null;if(b)for(const l of linked(b.dataset.id,b.dataset.path))document.querySelector(`[data-id="${CSS.escape(l.from_id)}"][data-path="${l.from_path}"]`)?.classList.add('src')};
-for(const t of ['pointerover','pointerout','focusin','focusout'])$('cards').addEventListener(t,trace);
+const trace=e=>{document.querySelectorAll('.src').forEach(x=>x.classList.remove('src'));const b=e.type==='focusin'||e.type==='pointerover'?e.target.closest('[data-path]'):null;if(b)for(const l of linked(b.dataset.id,b.dataset.path))document.querySelector(`#${look} [data-id="${CSS.escape(l.from_id)}"][data-path="${l.from_path}"]`)?.classList.add('src')};
+for(const t of ['pointerover','pointerout','focusin','focusout'])$('offers').addEventListener(t,trace);
 $('commit').onclick=()=>{if(reply?.ok){st.doc=JSON.stringify(reply.doc,null,2);show();run()}};
 $('reset').onclick=()=>{st.doc=START.doc;st.dictionary=START.dictionary;setScript(START.script)};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('patch').textContent);$('copy').textContent='Skopiowano'}catch{$('copy').textContent='Zaznacz tekst niżej'}setTimeout(()=>$('copy').textContent='Kopiuj JSON Patch',1600)};
 $('log').onclick=e=>{const b=e.target.closest('button');if(b){st.tab='script';lit=+b.dataset.l;show();seek(lit);document.querySelector('.ed').scrollIntoView({block:'nearest'})}};
-$('cards').onclick=e=>{const b=e.target.closest('.edit');if(!b)return;const i=document.createElement('input');i.id='cell';i.value=b.dataset.v;i.setAttribute('aria-label',b.dataset.f);b.replaceWith(i);i.focus();i.select();let done=false;const end=ok=>{if(done)return;done=true;const v=i.value.trim();if(ok&&v&&v!==b.dataset.v)write(b.dataset.id,b.dataset.f,v);else draw()};i.onblur=()=>end(true);i.onkeydown=k=>{if(k.key==='Enter')end(true);if(k.key==='Escape')end(false)}};
+$('v-grid').onclick=()=>{look='grid';draw()};$('v-cards').onclick=()=>{look='cards';draw()};$('all').onclick=()=>{all=!all;draw()};
+$('offers').onclick=e=>{const b=e.target.closest('.edit');if(!b)return;const i=document.createElement('input');i.id='cell';i.value=b.dataset.v;i.setAttribute('aria-label',b.dataset.f);b.replaceWith(i);i.focus();i.select();let done=false;const end=ok=>{if(done)return;done=true;const v=i.value.trim();if(ok&&v&&v!==b.dataset.v)write(b.dataset.id,b.dataset.f,v);else draw()};i.onblur=()=>end(true);i.onkeydown=k=>{if(k.key==='Enter')end(true);if(k.key==='Escape')end(false)}};
 const go=async d=>{if(d?.st)st=d.st;show();draw();try{await boot();run()}catch(e){reply={ok:false,no:0,msg:'Ta przeglądarka nie uruchomiła silnika WebAssembly: '+e.message};draw()}};
 window.claude?.hot?.snapshot(()=>({st}));window.claude?.hot?.ready?window.claude.hot.ready(go):go(window.claude?.hot?.data??{});
 }</script></body></html>
