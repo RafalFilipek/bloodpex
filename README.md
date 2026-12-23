@@ -1,0 +1,59 @@
+# bloodpex
+
+Skrypt zmian dla zagnieżdżonych ofert: następca pomysłu ImpEx, napisany w [Blood](https://github.com/anomalyco/blood) 0.0.19. Prototyp.
+
+```
+$święta
+  hasło: Hit na święta
+
+love-24
+  $święta
+  cena: 99,99
+  prices[potem].amount = cena + 20
+
++love-36 like love-24
+  umowa: 36
+  cena = @love-24.cena - 10%
+
+*
+  dla_czytnika: {cena} złotych miesięcznie {dopisek}
+```
+
+## Język
+
+| Zapis | Znaczenie |
+|---|---|
+| `love-24` | zmień tę ofertę; nieznane id to błąd |
+| `+love-36 like love-24` | utwórz, jeśli jej nie ma (z kopii), a jeśli jest, zmień |
+| `-love-0` | usuń ofertę |
+| `love-24, love-12`, `* if umowa = 24 and cena > 100` | wiele ofert naraz (`=`, `!=`, `<`, `>`, `and`) |
+| `pole: tekst` | tekst; `{pole}` wstawia wartość, `{{` to zwykły nawias |
+| `pole = wyrażenie` | `+`, `-` i procenty, liczone od lewej, do grosza |
+| `lista += $obiekt` | dopisz; element o tej samej nazwie zostanie zaktualizowany |
+| `- pole` | usuń pole albo element listy |
+| `$nazwa` | lokalna wartość, obiekt albo zestaw zmian |
+| `@love-24.cena` | wartość z innej oferty, z uwzględnieniem wyższych linii skryptu |
+| `lista[nazwa]`, `[+nazwa]`, `[pole=wartość]`, `[0]`, `[*]` | element listy; `+` go utworzy |
+| `.pole` | pole obok zapisywanego |
+| `id \| cena \| hasło` | tabela: pusta komórka nie zmienia, `-` usuwa, `=` liczy |
+
+Zwykły tekst wpisany w pole sformatowane zamienia się w dokument Lexical (`**pogrubienie**`, ` / ` rozdziela akapity).
+Krótkie nazwy (`cena`) i klucze list są w `data/slownik.impex`.
+
+## Uruchomienie
+
+    blood test
+    blood build impex.main -o impex
+    ./impex plan data/oferty.json data/oferta.schema.json data/slownik.impex data/zmiany.impex
+
+`plan` pokazuje zmiany, `patch` wypisuje JSON Patch (RFC 6902), `apply` wypisuje nowe oferty. Pliki wejściowe zostają bez zmian.
+
+Strona: `web/index.html` przez dowolny serwer plików, np. `npx serve web`. Po zmianie silnika uruchom `WASI=/ścieżka/wasi-sdk ./build-web.sh`.
+
+## Pliki
+
+- `script.blood`: język
+- `engine.blood`: wykonanie, porównanie, JSON Patch
+- `schema.blood`: typy i walidacja (podzbiór JSON Schema, bez `format`)
+- `main.blood`: CLI i wejście dla przeglądarki
+- `impex_tests.blood`: przykłady; `law_tests.blood`: prawa silnika na losowych ofertach i skryptach (`pkg/verify`)

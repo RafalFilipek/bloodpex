@@ -1,0 +1,837 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Oferta",
+  "description": "Jedna oferta (karta) z listy offers w zestawie ofert (offer-sets)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "prices"
+  ],
+  "properties": {
+    "default": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Zaznaczona na start; jedna na dany zestaw attributes"
+    },
+    "attributes": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/attribute"
+      },
+      "description": "Ustawienia filtrów, przy których oferta się pokazuje"
+    },
+    "prices": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/price"
+      }
+    },
+    "averagePrice": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "headerDescription": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/richText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/richText"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tooltip": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "descriptions": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/feature"
+      },
+      "description": "Cechy oferty"
+    },
+    "actions": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/action"
+      },
+      "maxItems": 4,
+      "description": "Przyciski i linki"
+    },
+    "heroText": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Wyróżnienie, np. Najczęściej wybierany"
+    },
+    "stickers": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/sticker"
+      },
+      "maxItems": 3
+    },
+    "sharedSchedule": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "ID harmonogramu współdzielonego; zamiast własnych dat"
+    },
+    "scheduleSide": {
+      "enum": [
+        "during",
+        "outside",
+        null
+      ]
+    },
+    "visibleFrom": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "visibleTo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "visibleDays": {
+      "enum": [
+        "all",
+        "weekends",
+        "weekdays",
+        null
+      ]
+    },
+    "id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "$defs": {
+    "attribute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attributeName",
+        "value"
+      ],
+      "properties": {
+        "attributeName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identyfikator (key) filtra z zestawu"
+        },
+        "value": {
+          "$ref": "#/$defs/attributeValue"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "attributeValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "BOOLEAN_ATTR",
+            "NUMBER_ATTR",
+            "STRING_ATTR"
+          ]
+        },
+        "booleanValue": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "numberValue": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stringValue": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "NUMBER_ATTR"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "numberValue"
+            ],
+            "properties": {
+              "numberValue": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "STRING_ATTR"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "stringValue"
+            ],
+            "properties": {
+              "stringValue": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "price": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "amount"
+      ],
+      "properties": {
+        "prefix": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Przed kwotą, np. od"
+        },
+        "amount": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Kwota jako tekst, np. 104,99"
+        },
+        "suffix": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Po kwocie, np. zł/mies."
+        },
+        "notice": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/richText"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "accessibleText": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Cena słowami dla czytnika ekranu"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/richText"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Nazwa ikony"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "sticker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "action": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/actionLink"
+        },
+        {
+          "$ref": "#/$defs/actionDialogFeatures"
+        },
+        {
+          "$ref": "#/$defs/actionCmb"
+        },
+        {
+          "$ref": "#/$defs/actionDialogWwt"
+        }
+      ]
+    },
+    "actionLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blockType",
+        "text"
+      ],
+      "properties": {
+        "blockType": {
+          "const": "action-link"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Tekst przycisku lub linku"
+        },
+        "ariaLabel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Pełna nazwa dla czytnika ekranu, musi zawierać text"
+        },
+        "page": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ID strony w CMS"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Np. /kontakt, https://…, tel:…, mailto:…"
+        },
+        "target": {
+          "enum": [
+            "SELF",
+            "BLANK",
+            null
+          ]
+        },
+        "rel": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "enum": [
+              "nofollow",
+              "sponsored"
+            ]
+          }
+        },
+        "blockName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "page"
+          ],
+          "properties": {
+            "page": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "actionDialogFeatures": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blockType",
+        "text",
+        "title"
+      ],
+      "properties": {
+        "blockType": {
+          "const": "action-dialog-features"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Tekst przycisku lub linku"
+        },
+        "ariaLabel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Pełna nazwa dla czytnika ekranu, musi zawierać text"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Nagłówek okna"
+        },
+        "features": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "required": [
+              "blockType"
+            ],
+            "properties": {
+              "blockType": {
+                "enum": [
+                  "feature-text",
+                  "feature-bullet-list",
+                  "feature-table",
+                  "feature-message",
+                  "feature-infotip",
+                  "feature-icon-list",
+                  "feature-tv-channels",
+                  "feature-separator",
+                  "feature-tabs",
+                  "feature-expander",
+                  "feature-group"
+                ]
+              }
+            }
+          },
+          "description": "Treść okna. Pola poszczególnych bloków nie są tu rozpisane."
+        },
+        "actions": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/actionLink"
+              },
+              {
+                "$ref": "#/$defs/actionCmb"
+              },
+              {
+                "$ref": "#/$defs/actionDialogWwt"
+              }
+            ]
+          },
+          "maxItems": 4
+        },
+        "blockName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "actionCmb": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blockType",
+        "text",
+        "description",
+        "queue",
+        "personalScenario"
+      ],
+      "properties": {
+        "blockType": {
+          "const": "action-cmb"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Tekst przycisku lub linku"
+        },
+        "ariaLabel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Pełna nazwa dla czytnika ekranu, musi zawierać text"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "queue": {
+          "type": "string",
+          "minLength": 1
+        },
+        "personalScenario": {
+          "type": "string",
+          "minLength": 1
+        },
+        "profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blockName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "actionDialogWwt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blockType",
+        "text"
+      ],
+      "properties": {
+        "blockType": {
+          "const": "action-dialog-wwt"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Tekst przycisku lub linku"
+        },
+        "ariaLabel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Pełna nazwa dla czytnika ekranu, musi zawierać text"
+        },
+        "offerConfig": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "preset": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ID procesu sprzedaży"
+            },
+            "factory": {
+              "enum": [
+                "SIMFREE",
+                "MOBILE",
+                "FIX",
+                "CONVERGENT",
+                null
+              ]
+            },
+            "market": {
+              "enum": [
+                "B2C",
+                "B2B_SOHO",
+                "B2B",
+                null
+              ]
+            },
+            "source": {
+              "enum": [
+                "VIRTUOSO",
+                "VIRTUOSO_LOGIN",
+                "PRODUCT_LIST",
+                "OFFER_TABLE",
+                "PRODUCT_CARD",
+                "CONFIRM_CART",
+                "FIX_ACTIVATION",
+                "CONVERGENT_RETENTION_V2",
+                "FIX_RETENTION_V2",
+                "CONVERGENT_ACTIVATION",
+                "SHOP",
+                "RUN_UP",
+                "FIX_ACTIVATION_B2B",
+                "FIX_RETENTION_B2B",
+                "HYBRIS_CART",
+                "APPLICATION",
+                "UPSELL_CONVERGENT",
+                "FIXED_DATA_ACTIVATION",
+                "FIXED_DATA_RETENTION",
+                "DATA_LDF_ACTIVATION",
+                "DATA_LDF_RETENTION",
+                "MOBILE_SIMPLIFICATION",
+                "WWT_ALTERNATIVE_STEP",
+                "MNP_PREPAID",
+                "MOBILE_FOR",
+                "BUYBACK",
+                null
+              ]
+            },
+            "offerType": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "process": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "loyaltyLength": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "bitrate": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "withTv": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "withNetflix": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        },
+        "blockName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "richText": {
+      "type": "object",
+      "description": "Tekst sformatowany w formacie edytora Lexical",
+      "required": [
+        "root"
+      ],
+      "properties": {
+        "root": {
+          "type": "object",
+          "required": [
+            "type",
+            "version",
+            "children"
+          ],
+          "properties": {
+            "type": {
+              "const": "root"
+            },
+            "version": {
+              "type": "integer"
+            },
+            "direction": {
+              "enum": [
+                "ltr",
+                "rtl",
+                null
+              ]
+            },
+            "format": {
+              "type": "string"
+            },
+            "indent": {
+              "type": "integer"
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/richTextNode"
+              }
+            }
+          }
+        }
+      }
+    },
+    "richTextNode": {
+      "type": "object",
+      "required": [
+        "type",
+        "version"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/richTextNode"
+          }
+        }
+      }
+    }
+  }
+}

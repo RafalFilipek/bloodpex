@@ -1,0 +1,184 @@
+namespace impex
+
+// The laws of the engine, checked on random offers and random scripts by `pkg/verify`.
+// The JSON Patch reader below shares no code with the engine's writer, so agreement means something.
+
+priv struct Broken { at: u64 }
+
+/// Applies an RFC 6902 patch literally: `test`, `add`, `remove`, `replace`.
+priv fn patched(doc: std.json.Value, patch: std.json.Value) -> std.json.Value fails { Broken } {
+    let now = doc.clone()
+    for k in 0..patch.len() {
+        let o = patch.at_view(k) ?? std.json.Value.Null
+        let kind = (o.get_view("op") ?? std.json.Value.Null).as_str() ?? ""
+        let path = (o.get_view("path") ?? std.json.Value.Null).as_str() ?? ""
+        let steps: Vec<str> = []
+        let raw = path.split("/")
+        for i in 1..raw.len() { steps.push(raw[i].replace("~1", "/").replace("~0", "~")) }
+        let value = o.get_view("value") ?? std.json.Value.Null
+        now = patch_step(now, steps, 0, kind, value, k)?
+    }
+    now
+}
+
+priv fn patch_step(v: std.json.Value, steps: Vec<str>, i: u64, kind: str, value: std.json.Value, k: u64) -> std.json.Value fails { Broken } {
+    if i == steps.len() {
+        if kind == "test" { if v == value { return v.clone() } else { fail Broken { at: k } } }
+        return value.clone()
+    }
+    let end = i + 1 == steps.len()
+    match v {
+        .List { items } => {
+            let n = if steps[i] == "-" { items.len() } else { std.num.parse_u64(steps[i]) ?? 999999 }
+            if n > items.len() || (n == items.len() && !(end && kind == "add")) { fail Broken { at: k } }
+            let out = std.buf.new<std.json.Value>()
+            for j in 0..items.len() {
+                if j != n { out.push(items.get(j).clone()); continue }
+                if end && kind == "add" { out.push(value.clone()); out.push(items.get(j).clone()) }
+                else if !(end && kind == "remove") { out.push(patch_step(items.get(j), steps, i + 1, kind, value, k)?) }
+            }
+            if n == items.len() { out.push(value.clone()) }
+            .List { items: move out }
+        }
+        .Object { keys, values } => {
+            let out = std.json.object()
+            let hit = false
+            for j in 0..keys.len() {
+                if keys.get(j) != steps[i] { out.push(keys.get(j), values.get(j)); continue }
+                hit = true
+                if !(end && kind == "remove") { out.push(keys.get(j), patch_step(values.get(j), steps, i + 1, kind, value, k)?) }
+            }
+            if !hit { if end && kind == "add" { out.push(steps[i], value) } else { fail Broken { at: k } } }
+            out.finish()
+        }
+        _ => fail Broken { at: k },
+    }
+}
+
+/// `v` with object members sorted, since JSON gives their order no meaning.
+priv fn sorted(v: std.json.Value) -> std.json.Value {
+    match v {
+        .List { items } => {
+            let out = std.buf.new<std.json.Value>()
+            for k in 0..items.len() { out.push(sorted(items.get(k))) }
+            .List { items: move out }
+        }
+        .Object { keys, .. } => {
+            let names: Vec<str> = []
+            for k in 0..keys.len() { names.push(keys.get(k).clone()) }
+            names.sort()
+            let out = std.json.object()
+            for n in names { out.push(n, sorted(v.get_view(n) ?? std.json.Value.Null)) }
+            out.finish()
+        }
+        _ => v.clone(),
+    }
+}
+
+priv fn choose(mut t: std.Tape, all: [str]) -> str { all[t.pick(all.len())].clone() }
+
+priv fn some_text(mut t: std.Tape) -> str { choose(mut t, ["Hit", "10,50", "a/b~c", "zażółć", "true", "x {{y}", "\"w cudzysłowie\"", "null"]) }
+
+priv fn some_offers(mut t: std.Tape) -> str {
+    let out = "["
+    for i in 0..t.pick(3) + 2 {
+        if i > 0 { out.push(",") }
+        out.push("{\"id\":\"o$i\",\"prices\":[")
+        for k in 0..t.pick(3) + 1 {
+            if k > 0 { out.push(",") }
+            out.push("{\"amount\":\"${t.pick(200)},${t.pick(90) + 10}\"${if k > 0 { ",\"prefix\":\"p$k\"" } else { "" }}}")
+        }
+        out.push("]")
+        if t.bool() { out.push(",\"heroText\":${std.json.encode(some_text(mut t))}") }
+        if t.bool() { out.push(",\"stickers\":[{\"text\":\"Nowość\"},{\"text\":\"Hit\"}]") }
+        if t.bool() { out.push(",\"descriptions\":[{\"title\":\"Router\"}]") }
+        out.push("}")
+    }
+    out.push("]")
+    out
+}
+
+/// A script of one to six blocks over ids that may or may not exist.
+priv fn some_script(mut t: std.Tape) -> str {
+    let out = "$$n\n  text: Nowość\n  icon: gift\n"
+    for _b in 0..t.pick(6) + 1 {
+        let id = "o${t.pick(5)}"
+        out.push(match t.pick(5) { 0 => "*\n", 1 => "+n${t.pick(3)} like o${t.pick(2)}\n", 2 => "+$id like o0\n", 3 => "-$id\n", _ => "o${t.pick(2)}\n" })
+        if out.ends_with("-$id\n") { continue }
+        for _l in 0..t.pick(4) + 1 {
+            out.push(match t.pick(9) {
+                0 => "  cena: ${t.pick(300)},${t.pick(90) + 10}\n",
+                1 => "  cena = cena + ${t.pick(50)}\n",
+                2 => "  cena = @o1.cena + 1%\n",
+                3 => "  hasło: ${some_text(mut t)}\n",
+                4 => "  stickers += $$n\n",
+                5 => "  - hasło\n",
+                6 => "  prices[+p${t.pick(4)}].amount: ${t.pick(99)}\n",
+                7 => "  descriptions[+Router].description: Szybki **i cichy**\n",
+                _ => "  prices[*].accessibleText: {.amount} zł\n",
+            })
+        }
+    }
+    out
+}
+
+priv fn play(doc: str, script: str) -> Reply {
+    answer(Request { doc: doc.clone(), schema: SCHEMA.clone(), dictionary: DICT.clone(), script: script.clone() })
+}
+
+test "law: the patch alone turns the old list into the new one" {
+    verify.property(seed: 1, trials: 2000) { mut t =>
+        let doc = some_offers(mut t)
+        let r = play(doc, some_script(mut t))
+        if !r.ok { true } else {
+            let got = try { patched(json(doc, "") ?? std.json.Value.Null, r.patch)? } catch { Broken { .. } => std.json.Value.Null }
+            sorted(got) == sorted(r.doc)
+        }
+    }
+}
+
+test "law: a script reported as repeatable changes nothing the second time" {
+    verify.property(seed: 2, trials: 2000) { mut t =>
+        let doc = some_offers(mut t)
+        let script = some_script(mut t)
+        let r = play(doc, script)
+        if !r.ok || !r.repeatable { true } else {
+            let again = play(r.doc.encode(), script)
+            again.ok && again.changes.len() == 0
+        }
+    }
+}
+
+test "law: offers a script does not name stay as they were" {
+    verify.property(seed: 3, trials: 2000) { mut t =>
+        let doc = some_offers(mut t)
+        let r = play(doc, "o0\n  cena: ${t.pick(99)}\n  hasło: ${some_text(mut t)}\n  stickers +: {\"text\":\"z\"}\n")
+        let was = json(doc, "") ?? std.json.Value.Null
+        let same = r.ok && r.doc.len() == was.len()
+        for i in 1..was.len() { if was.at_view(i) != r.doc.at_view(i) { same = false } }
+        same
+    }
+}
+
+test "law: every change points at the line that made it" {
+    verify.property(seed: 4, trials: 2000) { mut t =>
+        let doc = some_offers(mut t)
+        let script = some_script(mut t)
+        let r = play(doc, script)
+        let lines = script.split("\n")
+        let ok = true
+        for c in r.changes { if c.no == 0 || c.no > lines.len() || lines[c.no - 1].starts_with("$$") { ok = false } }
+        ok
+    }
+}
+
+test "random scripts are mostly accepted, so the laws are not vacuous" {
+    let good: u64 = 0
+    for seed in 0..100u64 {
+        let t = std.tape.fresh(seed)
+        let doc = some_offers(mut t)
+        let r = play(doc, some_script(mut t))
+        if r.ok && r.changes.len() > 0 { good += 1 }
+    }
+    assert good > 40
+}

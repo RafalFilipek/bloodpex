@@ -1,0 +1,25 @@
+$gwiazdka
+  text: Oferta świąteczna
+  icon: gift
+
+$święta
+  hasło: Hit na święta
+  stickers += $gwiazdka
+
+love-24
+  $święta
+  cena: 99,99
+  prices[potem].amount = cena + 20
+  descriptions[Router Wi-Fi 6 w cenie].description: Wymiana na nowszy model **co 2 lata**.
+
+love-12
+  cena = @love-24.cena + 20
+
++love-36 like love-24
+  umowa: 36
+  cena = @love-24.cena - 10%
+  dopisek: przez 36 miesięcy
+  - default
+
+*
+  dla_czytnika: {cena} złotych miesięcznie {dopisek}

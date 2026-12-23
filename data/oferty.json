@@ -1,0 +1,240 @@
+[
+  {
+    "id": "love-24",
+    "default": true,
+    "attributes": [
+      {
+        "attributeName": "umowa",
+        "value": {
+          "type": "STRING_ATTR",
+          "stringValue": "24"
+        }
+      },
+      {
+        "attributeName": "tv",
+        "value": {
+          "type": "BOOLEAN_ATTR",
+          "booleanValue": true
+        }
+      }
+    ],
+    "prices": [
+      {
+        "amount": "104,99",
+        "suffix": "zł/mies.",
+        "notice": "przez 24 miesiące",
+        "accessibleText": "104,99 złotych miesięcznie przez 24 miesiące"
+      },
+      {
+        "prefix": "potem",
+        "amount": "129,99",
+        "suffix": "zł/mies.",
+        "notice": "po 24 miesiącach"
+      }
+    ],
+    "descriptions": [
+      {
+        "title": "Internet 1 Gb/s"
+      },
+      {
+        "title": "Router Wi-Fi 6 w cenie",
+        "description": {
+          "root": {
+            "type": "root",
+            "version": 1,
+            "direction": "ltr",
+            "format": "",
+            "indent": 0,
+            "children": [
+              {
+                "type": "paragraph",
+                "version": 1,
+                "direction": "ltr",
+                "format": "",
+                "indent": 0,
+                "textFormat": 0,
+                "textStyle": "",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Wymiana na nowszy model co 3 lata.",
+                    "format": 0,
+                    "version": 1,
+                    "detail": 0,
+                    "mode": "normal",
+                    "style": ""
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "title": "Telewizja: ponad 100 kanałów"
+      }
+    ],
+    "actions": [
+      {
+        "blockType": "action-link",
+        "text": "Wybieram",
+        "url": "/zamowienie"
+      }
+    ],
+    "heroText": "Najczęściej wybierany"
+  },
+  {
+    "id": "love-12",
+    "default": false,
+    "attributes": [
+      {
+        "attributeName": "umowa",
+        "value": {
+          "type": "STRING_ATTR",
+          "stringValue": "12"
+        }
+      },
+      {
+        "attributeName": "tv",
+        "value": {
+          "type": "BOOLEAN_ATTR",
+          "booleanValue": true
+        }
+      }
+    ],
+    "prices": [
+      {
+        "amount": "124,99",
+        "suffix": "zł/mies.",
+        "notice": "przez 12 miesięcy",
+        "accessibleText": "124,99 złotych miesięcznie przez 12 miesięcy"
+      }
+    ],
+    "descriptions": [
+      {
+        "title": "Internet 1 Gb/s"
+      },
+      {
+        "title": "Router Wi-Fi 6 w cenie",
+        "description": {
+          "root": {
+            "type": "root",
+            "version": 1,
+            "direction": "ltr",
+            "format": "",
+            "indent": 0,
+            "children": [
+              {
+                "type": "paragraph",
+                "version": 1,
+                "direction": "ltr",
+                "format": "",
+                "indent": 0,
+                "textFormat": 0,
+                "textStyle": "",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Wymiana na nowszy model co 3 lata.",
+                    "format": 0,
+                    "version": 1,
+                    "detail": 0,
+                    "mode": "normal",
+                    "style": ""
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "title": "Telewizja: ponad 100 kanałów"
+      }
+    ],
+    "actions": [
+      {
+        "blockType": "action-link",
+        "text": "Wybieram",
+        "url": "/zamowienie"
+      }
+    ]
+  },
+  {
+    "id": "love-0",
+    "default": false,
+    "attributes": [
+      {
+        "attributeName": "umowa",
+        "value": {
+          "type": "STRING_ATTR",
+          "stringValue": "0"
+        }
+      },
+      {
+        "attributeName": "tv",
+        "value": {
+          "type": "BOOLEAN_ATTR",
+          "booleanValue": true
+        }
+      }
+    ],
+    "prices": [
+      {
+        "amount": "149,99",
+        "suffix": "zł/mies.",
+        "notice": "bez umowy",
+        "accessibleText": "149,99 złotych miesięcznie bez umowy"
+      }
+    ],
+    "descriptions": [
+      {
+        "title": "Internet 1 Gb/s"
+      },
+      {
+        "title": "Router Wi-Fi 6 w cenie",
+        "description": {
+          "root": {
+            "type": "root",
+            "version": 1,
+            "direction": "ltr",
+            "format": "",
+            "indent": 0,
+            "children": [
+              {
+                "type": "paragraph",
+                "version": 1,
+                "direction": "ltr",
+                "format": "",
+                "indent": 0,
+                "textFormat": 0,
+                "textStyle": "",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Wymiana na nowszy model co 3 lata.",
+                    "format": 0,
+                    "version": 1,
+                    "detail": 0,
+                    "mode": "normal",
+                    "style": ""
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "title": "Telewizja: ponad 100 kanałów"
+      }
+    ],
+    "actions": [
+      {
+        "blockType": "action-link",
+        "text": "Wybieram",
+        "url": "/zamowienie"
+      }
+    ]
+  }
+]

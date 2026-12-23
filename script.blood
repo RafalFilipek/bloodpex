@@ -1,0 +1,387 @@
+namespace impex
+
+/// A refusal with the script line it is about (0 = the document or the dictionary).
+@derive(Eq, Show)
+pub struct Refused { pub no: u64, pub msg: str }
+
+/// One step of a path: `.name`, `[0]`, `[*]`, `[key]`, `[+key]` or `[field=value]`.
+@derive(Eq)
+pub enum Seg { Key { name: str }, At { n: u64 }, Every, Named { key: str, make: bool }, Match { field: str, want: str } }
+
+/// `near` paths start with a dot and look beside the field being written.
+@derive(Eq)
+pub struct Path { pub near: bool, pub segs: Vec<Seg>, pub text: str }
+
+@derive(Eq)
+pub enum Term { Lit { value: std.json.Value }, Percent { points: i64 }, Own { path: Path }, Local { name: str, path: Path }, Other { id: str, path: Path } }
+
+@derive(Eq)
+pub struct Sum { pub first: Term, pub rest: Vec<(u8, Term)> }
+
+@derive(Eq)
+pub enum Part { Text { s: str }, Hole { sum: Sum } }
+
+/// The right side: exact JSON, text with `{holes}`, or `= a computation`.
+@derive(Eq)
+pub enum Rhs { Exact { value: std.json.Value }, Parts { parts: Vec<Part> }, Calc { sum: Sum } }
+
+/// One line of a block. `Use` applies a named set of lines.
+@derive(Eq)
+pub enum Op { Set { path: Path, to: Rhs }, Add { path: Path, to: Rhs }, Drop { path: Path }, Use { name: str } }
+
+@derive(Eq)
+pub struct Line { pub no: u64, pub op: Op }
+
+@derive(Copy, Eq)
+pub enum Cmp { Same, Different, Less, More }
+
+@derive(Eq)
+pub struct Cond { pub path: Path, pub cmp: Cmp, pub want: str }
+
+/// Which offers a block is about.
+@derive(Eq)
+pub enum Who { One { id: str, make: bool, base: str }, All { conds: Vec<Cond> }, Gone { id: str } }
+
+@derive(Eq)
+pub struct Block { pub no: u64, pub who: Vec<Who>, pub lines: Vec<Line> }
+
+/// A parsed file: the dictionary (`alias`, `key`), the local objects and the blocks.
+pub struct Script {
+    pub aliases: Map<str, Path>,
+    pub keys: Map<str, str>,
+    pub locals: Map<str, Vec<Line>>,
+    pub blocks: Vec<Block>,
+}
+
+pub fn Script.new() -> Script { Script { aliases: Map.new(), keys: Map.new(), locals: Map.new(), blocks: [] } }
+
+priv struct Parser { src: str, at: u64, no: u64 }
+
+pub fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn name_byte(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || digit(c) || c == '_' || c >= 128 }
+
+priv fn Parser.refuse(p: Parser, why: str) -> Refused { Refused { no: p.no, msg: why.clone() } }
+
+priv fn Parser.cut(p: Parser, from: u64) -> str {
+    let word: view str = p.src[from..p.at]
+    word.to_owned()
+}
+
+priv fn Parser.raw(p: Parser) -> u8 { if p.at < p.src.len() { p.src.byte(p.at) } else { 0 } }
+
+priv fn Parser.peek(mut p: Parser) -> u8 {
+    while p.raw() == ' ' || p.raw() == '\t' { p.at += 1 }
+    p.raw()
+}
+
+priv fn Parser.eat(mut p: Parser, c: u8) -> bool { if p.peek() == c { p.at += 1; true } else { false } }
+
+priv fn Parser.rest(mut p: Parser) -> str {
+    let from = p.at
+    p.at = p.src.len()
+    p.cut(from).trim()
+}
+
+priv fn Parser.name(mut p: Parser) -> str fails { Refused } {
+    let _ = p.peek()
+    let from = p.at
+    while name_byte(p.raw()) { p.at += 1 }
+    if p.at == from { fail p.refuse("tu powinna być nazwa pola") }
+    p.cut(from)
+}
+
+/// An offer id: letters, digits, `_` and `-`.
+priv fn Parser.id(mut p: Parser) -> str fails { Refused } {
+    let _ = p.peek()
+    let from = p.at
+    while name_byte(p.raw()) || p.raw() == '-' { p.at += 1 }
+    if p.at == from { fail p.refuse("tu powinno być id oferty") }
+    p.cut(from)
+}
+
+/// Whether the word `w` comes next; takes it when it does.
+priv fn Parser.word(mut p: Parser, w: str) -> bool {
+    let _ = p.peek()
+    let from = p.at
+    while name_byte(p.raw()) { p.at += 1 }
+    if p.cut(from) == w { true } else { p.at = from; false }
+}
+
+/// Text up to `q`, starting after an opening quote.
+priv fn Parser.quoted(mut p: Parser) -> str fails { Refused } {
+    let q = p.peek()
+    p.at += 1
+    let from = p.at
+    while p.at < p.src.len() && p.raw() != q { p.at += 1 }
+    if p.at >= p.src.len() { fail p.refuse("cudzysłów nie jest zamknięty") }
+    let s = p.cut(from)
+    p.at += 1
+    s
+}
+
+priv fn Parser.bracket(mut p: Parser) -> Seg fails { Refused } {
+    let make = p.eat('+')
+    let c = p.peek()
+    if c == '"' || c == '\'' {
+        let key = p.quoted()?
+        if !p.eat(']') { fail p.refuse("brakuje `]`") }
+        return .Named { key: move key, make }
+    }
+    let from = p.at
+    while p.at < p.src.len() && p.raw() != ']' { p.at += 1 }
+    if p.at >= p.src.len() { fail p.refuse("brakuje `]`") }
+    let body = p.cut(from).trim()
+    p.at += 1
+    if body == "*" { return .Every }
+    if body == "" { fail p.refuse("w `[]` podaj nazwę, numer albo `*`") }
+    if !make {
+        let number = true
+        for i in 0..body.len() { if !digit(body.byte(i)) { number = false } }
+        if number { return .At(std.num.parse_u64(body) ?? 0) }
+        if body.contains("=") {
+            let kv = body.split("=")
+            return .Match { field: kv[0].trim(), want: kv[1].trim() }
+        }
+    }
+    .Named { key: move body, make }
+}
+
+priv fn Parser.path(mut p: Parser) -> Path fails { Refused } {
+    let near = p.eat('.')
+    let from = p.at
+    let segs: Vec<Seg> = []
+    segs.push(.Key(p.name()?))
+    loop {
+        if p.raw() == '[' { p.at += 1; segs.push(p.bracket()?) }
+        else if p.raw() == '.' && p.at + 1 < p.src.len() && name_byte(p.src.byte(p.at + 1)) { p.at += 1; segs.push(.Key(p.name()?)) }
+        else { break }
+    }
+    Path { near, segs: move segs, text: p.cut(from) }
+}
+
+priv fn empty_path() -> Path { Path { near: false, segs: [], text: "" } }
+
+/// `.path` after a reference, when there is one.
+priv fn Parser.tail(mut p: Parser) -> Path fails { Refused } {
+    if p.raw() == '.' { p.at += 1; p.path()? } else { empty_path() }
+}
+
+priv fn Parser.term(mut p: Parser) -> Term fails { Refused } {
+    let c = p.peek()
+    if c == '\'' || c == '"' { return .Lit(std.json.Value.Str(p.quoted()?)) }
+    if c == '$' { p.at += 1; let name = p.name()?; return .Local { name: move name, path: p.tail()? } }
+    if c == '@' { p.at += 1; let id = p.id()?; return .Other { id: move id, path: p.tail()? } }
+    if digit(c) {
+        let from = p.at
+        while digit(p.raw()) || p.raw() == ',' || p.raw() == '.' { p.at += 1 }
+        let text = p.cut(from)
+        let .Some(m) = money(text) else { fail p.refuse("`$text` nie jest liczbą z najwyżej dwoma miejscami po przecinku") }
+        if p.eat('%') { return .Percent(m.cents) }
+        return .Lit(std.json.Value.Number(std.json.Number { text: text.replace(",", ".") }))
+    }
+    .Own(p.path()?)
+}
+
+priv fn Parser.sum(mut p: Parser) -> Sum fails { Refused } {
+    let first = p.term()?
+    let rest: Vec<(u8, Term)> = []
+    while p.peek() == '+' || p.raw() == '-' {
+        let op = p.raw()
+        p.at += 1
+        rest.push((op, p.term()?))
+    }
+    Sum { first: move first, rest: move rest }
+}
+
+/// Splits text into literal parts and `{holes}`; `{{` is a plain brace.
+priv fn parts_of(text: str, no: u64) -> Vec<Part> fails { Refused } {
+    let p = Parser { src: text.clone(), at: 0, no }
+    let out: Vec<Part> = []
+    let run = ""
+    let from: u64 = 0
+    while p.at < p.src.len() {
+        if p.raw() != '{' { p.at += 1; continue }
+        run.push(p.cut(from))
+        p.at += 1
+        if p.raw() == '{' { run.push("{"); p.at += 1; from = p.at; continue }
+        if run != "" { out.push(.Text(run.clone())); run = "" }
+        out.push(.Hole(p.sum()?))
+        if !p.eat('}') { fail p.refuse("w tekście brakuje `}`; zwykły nawias zapisz jako `{{`") }
+        from = p.at
+    }
+    run.push(p.cut(from))
+    if run != "" || out.len() == 0 { out.push(.Text(move run)) }
+    out
+}
+
+/// What follows a colon: text as it stands, `"exact text"` or JSON.
+priv fn literal(text: str, no: u64) -> Rhs fails { Refused } {
+    if text.starts_with("\"") || text.starts_with("[") || text.starts_with("{\"") || text == "{}" {
+        return .Exact(try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => fail Refused { no, msg: "to wygląda na JSON, ale jest niepoprawne: $text" } })
+    }
+    .Parts(parts_of(text, no)?)
+}
+
+priv fn Parser.calc(mut p: Parser) -> Rhs fails { Refused } {
+    let sum = p.sum()?
+    if p.peek() != 0 { fail p.refuse("nie rozumiem końcówki wyrażenia: `${p.rest()}`") }
+    .Calc(move sum)
+}
+
+priv fn Parser.body(mut p: Parser) -> Op fails { Refused } {
+    let c = p.peek()
+    if c == '$' {
+        p.at += 1
+        let name = p.name()?
+        if p.peek() != 0 { fail p.refuse("po nazwie zestawu `$$$name` nic już nie stoi") }
+        return .Use(move name)
+    }
+    if c == '-' {
+        p.at += 1
+        let path = p.path()?
+        if p.peek() != 0 { fail p.refuse("po usuwanym polu nic już nie stoi") }
+        return .Drop(move path)
+    }
+    let path = p.path()?
+    if p.eat(':') { return .Set { path: move path, to: literal(p.rest(), p.no)? } }
+    if p.eat('+') {
+        if p.eat('=') { return .Add { path: move path, to: p.calc()? } }
+        if p.eat(':') { return .Add { path: move path, to: literal(p.rest(), p.no)? } }
+    }
+    if p.eat('=') { return .Set { path: move path, to: p.calc()? } }
+    fail p.refuse("po `${path.text}` powinno stać `:` (tekst), `=` (wyliczenie) albo `+=` (dopisz do listy)")
+}
+
+priv fn Parser.conds(mut p: Parser) -> Vec<Cond> fails { Refused } {
+    let out: Vec<Cond> = []
+    if !p.word("if") { return out }
+    loop {
+        let path = p.path()?
+        let c = p.peek()
+        p.at += 1
+        let double = p.raw() == '='
+        if double { p.at += 1 }
+        let cmp: Cmp = if c == '=' { .Same } else if c == '!' && double { .Different } else if c == '<' && !double { .Less } else if c == '>' && !double { .More }
+            else { fail p.refuse("w warunku użyj `=`, `!=`, `<` albo `>`") }
+        let q = p.peek()
+        let from = p.at
+        let want = if q == '"' || q == '\'' { p.quoted()? } else {
+            while p.raw() != 0 && p.raw() != ' ' { p.at += 1 }
+            p.cut(from)
+        }
+        if want == "" { fail p.refuse("warunek nie ma wartości") }
+        out.push(Cond { path: move path, cmp, want: move want })
+        if !p.word("and") { break }
+    }
+    out
+}
+
+priv fn Parser.who(mut p: Parser) -> Who fails { Refused } {
+    if p.eat('-') { return .Gone(p.id()?) }
+    let make = p.eat('+')
+    let id = p.id()?
+    let base = if p.word("like") { p.id()? } else { "" }
+    if base != "" && !make { fail p.refuse("`like` działa przy tworzeniu; napisz `+$id like $base`") }
+    .One { id: move id, make, base: move base }
+}
+
+/// Splits a table row at `|`, leaving quoted text whole.
+priv fn cells(text: str) -> Vec<str> {
+    let p = Parser { src: text.clone(), at: 0, no: 0 }
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let inside = false
+    while p.at < p.src.len() {
+        if p.raw() == '"' { inside = !inside }
+        if p.raw() == '|' && !inside { out.push(p.cut(from).trim()); p.at += 1; from = p.at } else { p.at += 1 }
+    }
+    out.push(p.cut(from).trim())
+    out
+}
+
+priv enum Open { Nothing, Block, Local { name: str }, Table { cols: Vec<Path> } }
+
+/// Parses `src` into `s`. The dictionary file and the script use the same grammar.
+pub fn parse(src: str, mut s: Script) fails { Refused } {
+    let open: Open = .Nothing
+    let no: u64 = 0
+    for full in src.replace("\r\n", "\n").split("\n") {
+        no += 1
+        let bare = full.trim()
+        if bare == "" || bare.starts_with("#") { continue }
+        let p = Parser { src: full.clone(), at: 0, no }
+        if p.raw() == ' ' || p.raw() == '\t' {
+            match open {
+                .Nothing => fail p.refuse("ta linia ma wcięcie, ale nie należy do żadnej oferty")
+                .Block => { let last = s.blocks.len() - 1; s.blocks[last].lines.push(Line { no, op: p.body()? }) }
+                .Local(name) => {
+                    let lines = s.locals.lookup(name) ?? []
+                    lines.push(Line { no, op: p.body()? })
+                    s.locals.insert(name.clone(), move lines)
+                }
+                .Table(cols) => {
+                    let row = cells(bare)
+                    if row.len() != cols.len() + 1 { fail p.refuse("wiersz ma ${row.len()} komórek, a tabela ${cols.len() + 1}") }
+                    let head = Parser { src: row[0].clone(), at: 0, no }
+                    let who: Vec<Who> = []
+                    who.push(head.who()?)
+                    if head.peek() != 0 { fail p.refuse("w pierwszej komórce stoi samo id oferty") }
+                    let lines: Vec<Line> = []
+                    for i in 0..cols.len() {
+                        let text = row[i + 1].clone()
+                        if text == "" { continue }
+                        if text == "-" { lines.push(Line { no, op: .Drop(cols[i].clone()) }); continue }
+                        if text.starts_with("=") {
+                            let q = Parser { src: move text, at: 1, no }
+                            lines.push(Line { no, op: .Set { path: cols[i].clone(), to: q.calc()? } })
+                        } else { lines.push(Line { no, op: .Set { path: cols[i].clone(), to: literal(text, no)? } }) }
+                    }
+                    s.blocks.push(Block { no, who: move who, lines: move lines })
+                }
+            }
+            continue
+        }
+        if p.raw() == '$' {
+            p.at += 1
+            let name = p.name()?
+            if s.locals.contains(name) { fail p.refuse("`$$$name` jest zdefiniowane dwa razy") }
+            let lines: Vec<Line> = []
+            if p.eat(':') { lines.push(Line { no, op: .Set { path: empty_path(), to: literal(p.rest(), no)? } }) }
+            else if p.eat('=') { lines.push(Line { no, op: .Set { path: empty_path(), to: p.calc()? } }) }
+            else if p.peek() != 0 { fail p.refuse("po `$$$name` napisz `:` i wartość albo wypisz pola niżej, z wcięciem") }
+            open = if lines.len() == 0 { .Local(name.clone()) } else { .Nothing }
+            s.locals.insert(move name, move lines)
+            continue
+        }
+        if bare.starts_with("alias ") || bare.starts_with("key ") {
+            let alias = p.word("alias")
+            if !alias { let _ = p.word("key") }
+            let name = p.name()?
+            if !p.eat(':') { fail p.refuse("po nazwie powinien być `:`") }
+            if alias { s.aliases.insert(move name, p.path()?) } else { s.keys.insert(move name, p.name()?) }
+            if p.peek() != 0 { fail p.refuse("nadmiarowy tekst na końcu linii") }
+            open = .Nothing
+            continue
+        }
+        if bare.contains("|") {
+            let head = cells(bare)
+            if head[0] != "id" { fail p.refuse("tabela zaczyna się od kolumny `id`") }
+            let cols: Vec<Path> = []
+            for i in 1..head.len() {
+                let q = Parser { src: head[i].clone(), at: 0, no }
+                cols.push(q.path()?)
+                if q.peek() != 0 { fail p.refuse("nie rozumiem nagłówka `${head[i]}`") }
+            }
+            open = .Table(move cols)
+            continue
+        }
+        let who: Vec<Who> = []
+        if p.eat('*') { who.push(.All(p.conds()?)) }
+        else { loop { who.push(p.who()?); if !p.eat(',') { break } } }
+        let _ = p.eat(':')
+        if p.peek() != 0 { fail p.refuse("nie rozumiem: `${p.rest()}`; pola oferty wypisz niżej, z wcięciem") }
+        s.blocks.push(Block { no, who: move who, lines: [] })
+        open = .Block
+    }
+}

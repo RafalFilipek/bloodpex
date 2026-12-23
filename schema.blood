@@ -1,0 +1,154 @@
+namespace impex.schema
+
+// The JSON Schema subset the offer schema uses. `format` is not enforced.
+
+priv fn kind_name(v: std.json.Value) -> str {
+    match v {
+        .Null => "null", .Bool(_) => "boolean", .Number(_) => "number",
+        .Str(_) => "string", .List { .. } => "array", .Object { .. } => "object",
+    }
+}
+
+/// Follows `$ref: "#/$defs/name"` from `root`.
+priv fn resolve(root: std.json.Value, s: std.json.Value) -> std.json.Value {
+    if s.get_view("$$ref") is .Some(r) {
+        let target: str = r.as_str() ?? ""
+        let name = target.replace("#/$$defs/", "")
+        if root.get_view("$$defs") is .Some(defs) {
+            if defs.get_view(name) is .Some(found) { return resolve(root, found) }
+        }
+    }
+    s.clone()
+}
+
+priv fn is_index(t: str) -> bool {
+    for i in 0..t.len() { if t.byte(i) < '0' || t.byte(i) > '9' { return false } }
+    t.len() > 0
+}
+
+/// Adds every JSON type the schema allows at `path[i..]`, across all `anyOf`/`oneOf` branches.
+pub fn types_at(root: std.json.Value, schema: std.json.Value, path: Vec<str>, i: u64, mut out: Vec<str>) {
+    let s = resolve(root, schema)
+    for word in ["anyOf", "oneOf", "allOf"] {
+        if s.get_view(word) is .Some(alts) {
+            for k in 0..alts.len() { if alts.at_view(k) is .Some(a) { types_at(root, a, path, i, mut out) } }
+        }
+    }
+    if i < path.len() {
+        if s.get_view("properties") is .Some(props) {
+            if props.get_view(path[i]) is .Some(next) { types_at(root, next, path, i + 1, mut out) }
+        }
+        if is_index(path[i]) {
+            if s.get_view("items") is .Some(next) { types_at(root, next, path, i + 1, mut out) }
+        }
+        return
+    }
+    if s.get_view("type") is .Some(t) {
+        if t.as_str() is .Some(one) { out.push(one) }
+        for k in 0..t.len() { if t.at_view(k) is .Some(x) { out.push(x.as_str() ?? "") } }
+    }
+    if s.get_view("const") is .Some(c) { out.push(kind_name(c)) }
+    if s.get_view("enum") is .Some(e) {
+        for k in 0..e.len() { if e.at_view(k) is .Some(x) { out.push(kind_name(x)) } }
+    }
+}
+
+priv fn type_ok(v: std.json.Value, name: str) -> bool {
+    if name == "integer" { v.as_i64().is_some() } else { kind_name(v) == name }
+}
+
+priv fn limit(s: std.json.Value, word: str) -> Option<u64> {
+    if s.get_view(word) is .Some(n) { n.as_u64() } else { .None }
+}
+
+/// Appends one line per violation of `schema` by `v`, each starting with its JSON pointer.
+pub fn validate(root: std.json.Value, schema: std.json.Value, v: std.json.Value, at: str, mut errs: Vec<str>) {
+    let s = resolve(root, schema)
+    let here: str = if at == "" { "." } else { at.clone() }
+    if s.get_view("type") is .Some(t) {
+        let ok = if t.as_str() is .Some(one) { type_ok(v, one) } else { false }
+        for k in 0..t.len() { if t.at_view(k) is .Some(x) { if type_ok(v, x.as_str() ?? "") { ok = true } } }
+        if !ok { errs.push("$here: zły typ (${kind_name(v)}), schemat dopuszcza ${t.encode()}"); return }
+    }
+    if s.get_view("const") is .Some(c) { if c != v { errs.push("$here: musi być ${c.encode()}") } }
+    if s.get_view("enum") is .Some(e) {
+        let ok = false
+        for k in 0..e.len() { if e.at_view(k) is .Some(x) { if x == v { ok = true } } }
+        if !ok { errs.push("$here: ${v.encode()} spoza listy ${e.encode()}") }
+    }
+    if v.as_str() is .Some(text) {
+        let n: u64 = 0
+        for _c in text.chars() { n += 1 }
+        if n < (limit(s, "minLength") ?? 0) { errs.push("$here: tekst jest za krótki") }
+    }
+    if v is .List { items } {
+        if items.len() < (limit(s, "minItems") ?? 0) { errs.push("$here: za mało elementów") }
+        if limit(s, "maxItems") is .Some(max) { if items.len() > max { errs.push("$here: ponad $max elementów") } }
+        if s.get_view("items") is .Some(sub) {
+            for k in 0..items.len() { validate(root, sub, items.get(k), "$at/$k", mut errs) }
+        }
+    }
+    if v is .Object { keys, values } {
+        if s.get_view("required") is .Some(req) {
+            for k in 0..req.len() {
+                if req.at_view(k) is .Some(x) {
+                    let key = x.as_str() ?? ""
+                    if v.get_view(key).is_none() { errs.push("$here: brakuje wymaganego pola `$key`") }
+                }
+            }
+        }
+        let closed = if s.get_view("additionalProperties") is .Some(a) { a.as_bool() == .Some(false) } else { false }
+        for k in 0..keys.len() {
+            let known = false
+            if s.get_view("properties") is .Some(props) {
+                if props.get_view(keys.get(k)) is .Some(sub) {
+                    known = true
+                    validate(root, sub, values.get(k), "$at/${impex.escape(keys.get(k))}", mut errs)
+                }
+            }
+            if closed && !known { errs.push("$here: nieznane pole `${keys.get(k)}`") }
+        }
+    }
+    if s.get_view("allOf") is .Some(all_of) {
+        for k in 0..all_of.len() { if all_of.at_view(k) is .Some(sub) { validate(root, sub, v, at, mut errs) } }
+    }
+    if s.get_view("if") is .Some(cond) {
+        let probe: Vec<str> = []
+        validate(root, cond, v, at, mut probe)
+        let word = if probe.len() == 0 { "then" } else { "else" }
+        if s.get_view(word) is .Some(sub) { validate(root, sub, v, at, mut errs) }
+    }
+    for word in ["anyOf", "oneOf"] {
+        if s.get_view(word) is .Some(alts) {
+            let hits: u64 = 0
+            let best: Vec<str> = []
+            for k in 0..alts.len() {
+                if alts.at_view(k) is .Some(sub) {
+                    let tried: Vec<str> = []
+                    validate(root, sub, v, at, mut tried)
+                    if tried.len() == 0 { hits += 1 }
+                    if k == 0 || tried.len() < best.len() { best = move tried }
+                }
+            }
+            if hits == 0 { for line in best { errs.push(line.clone()) } }
+            if word == "oneOf" && hits > 1 { errs.push("$here: pasuje do kilku wariantów naraz") }
+        }
+    }
+}
+
+/// Whether the schema puts formatted text (`richText`) at `path[i..]`.
+pub fn is_rich(root: std.json.Value, schema: std.json.Value, path: Vec<str>, i: u64) -> bool {
+    if i == path.len() {
+        if schema.get_view("$$ref") is .Some(r) { if r.as_str() == .Some("#/$$defs/richText") { return true } }
+    }
+    let s = resolve(root, schema)
+    for word in ["anyOf", "oneOf", "allOf"] {
+        if s.get_view(word) is .Some(alts) {
+            for k in 0..alts.len() { if alts.at_view(k) is .Some(a) { if is_rich(root, a, path, i) { return true } } }
+        }
+    }
+    if i >= path.len() { return false }
+    if s.get_view("properties") is .Some(props) { if props.get_view(path[i]) is .Some(next) { if is_rich(root, next, path, i + 1) { return true } } }
+    if is_index(path[i]) { if s.get_view("items") is .Some(next) { return is_rich(root, next, path, i + 1) } }
+    false
+}
