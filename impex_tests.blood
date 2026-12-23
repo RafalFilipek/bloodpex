@@ -133,4 +133,6 @@ test "sheet: deleting keeps numbers and lets an offer be renamed" {
 test "sheet: links name what a formula is computed from" {
     let r = go("b\n  cena = @a.cena + 1")
     assert r.links.len() == 1 && r.links[0].from_id == "a" && r.links[0].from_path == "/prices/0/amount"
+    let new = go("b\n  prices[+potem].amount = cena + 1")
+    assert new.links.len() == 1 && new.links[0].path == "/prices/1/amount"
 }

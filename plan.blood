@@ -334,7 +334,9 @@ pub fn World.run(mut w: World) fails { Refused } {
                 let offer = w.offer(t.id, t.no)?
                 w.apply(mut offer, t.id, Line { no: t.no, op: op.clone() })?
                 w.store(t.id, offer)
-                if pointer_of(t.at) is .Some(to) { for r in t.reads { if pointer_of(r.segs) is .Some(from) {
+                // A new element has no number until now, so ask the log where the line wrote.
+                let place: Option<str> = if wide(t.at) > 0 { .None } else { .Some(pointer_of(t.at) ?? w.log[w.log.len() - 1].path.clone()) }
+                if place is .Some(to) { for r in t.reads { if pointer_of(r.segs) is .Some(from) {
                     w.links.push(Link { no: t.no, id: t.id.clone(), path: to.clone(), from_id: r.id.clone(), from_path: move from })
                 } } }
             }

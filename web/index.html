@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8"><title>Skrypt zmian ofert</title>
-<meta name="claude:search" content="Interaktywny edytor zmian w ofertach: po lewej krótki skrypt, po prawej tabela ofert i ich pól, która zmienia się na żywo, oraz podgląd kart. Kliknięcie wartości dopisuje linię do skryptu. Działa jak arkusz kalkulacyjny: kolejność linii nie ma znaczenia. Pokazuje listę zmian, błędy z numerem linii i JSON Patch. Biało-kobaltowy układ narzędzia, alternatywa dla ImpEx.">
+<meta name="claude:search" content="Interaktywny edytor zmian w ofertach: po lewej krótki skrypt, po prawej tabela ofert i ich pól, która zmienia się na żywo, drzewo pól jednej oferty oraz podgląd kart. Kliknięcie wartości dopisuje linię do skryptu. Działa jak arkusz kalkulacyjny: kolejność linii nie ma znaczenia. Pokazuje listę zmian, błędy z numerem linii i JSON Patch. Biało-kobaltowy układ narzędzia, alternatywa dla ImpEx.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@600&display=swap">
 <style>
@@ -46,6 +46,10 @@ header h1{font-size:clamp(32px,4.4vw,44px)}header p{margin:0;max-width:56ch}
 .grid thead th{position:sticky;top:0;background:var(--zone);z-index:1;font-weight:600}.grid tbody th,.grid thead th:first-child{position:sticky;left:0;background:var(--bg);min-width:96px}.grid thead th:first-child{z-index:2;background:var(--zone)}
 .grid td.on{background:var(--new)}.grid td.src{outline:3px solid light-dark(#a1007a,#ff8fdc);outline-offset:-3px}.grid td .fx{font-size:13px}.grid tr.fresh th{color:var(--link)}.grid tr.gone{text-decoration:line-through;color:var(--soft)}
 .grid .edit{display:block;width:100%;min-height:24px;border:0}.grid td:hover .edit{text-decoration:underline dashed}.grid small{display:block;font-size:13px;font-weight:400;color:var(--soft)}.grid input{font:inherit;width:100%;border:2px solid var(--co);background:var(--bg);color:var(--ink);padding:4px;font-size:16px}
+#tree ul{list-style:none;margin:12px 0 0;padding:0;border:1px solid var(--line);max-height:520px;overflow:auto;font:14px/1.45 var(--mono)}#tree li{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr) auto;gap:10px;padding:5px 10px 5px calc(10px + var(--d)*18px);border-bottom:1px solid var(--line);align-items:center;min-height:36px}
+#tree li.on{background:var(--new)}#tree .nm{font-weight:600;overflow-wrap:anywhere}#tree .leaf{font-weight:400}#tree small{display:block;color:var(--link);font-size:13px}#tree .val{overflow-wrap:anywhere}#tree .val.src{outline:3px solid light-dark(#a1007a,#ff8fdc)}#tree input{font:inherit;width:100%;border:2px solid var(--co);background:var(--bg);color:var(--ink);padding:4px;font-size:16px}
+.piv{min-height:32px;padding:0 8px;font-size:13px;color:var(--link);border-color:transparent;background:none}#crumb code{font-weight:600}
+@media(max-width:600px){#tree li{grid-template-columns:minmax(0,1fr) auto}#tree .val{grid-column:1;grid-row:2}}
 .t-c.nil{user-select:none}[hidden]{display:none!important}
 .bar{justify-content:space-between;margin-bottom:12px}
 @media(max-width:820px){.work{grid-template-columns:minmax(0,1fr)}.ed{height:400px}}
@@ -59,8 +63,9 @@ header h1{font-size:clamp(32px,4.4vw,44px)}header p{margin:0;max-width:56ch}
 <p id="say" role="status">Uruchamiam silnik…</p></section>
 <section aria-label="Oferty"><div class="row bar"><div class="row"><button id="before" aria-pressed="false">Przed</button><button id="after" aria-pressed="true">Po zmianach</button><button id="mix">Przetasuj linie</button></div>
 <div class="row"><button id="commit" class="go">Zastosuj</button><button id="reset">Od nowa</button></div></div>
-<div class="row bar"><div class="row"><button id="v-grid" aria-pressed="true">Pola</button><button id="v-cards" aria-pressed="false">Podgląd kart</button></div><button id="all" aria-pressed="false">Wszystkie pola</button></div>
-<div id="offers"><div class="grid" id="grid" tabindex="0" aria-label="Tabela pól"></div><div class="cards" id="cards" hidden></div></div></section>
+<div class="row bar"><div class="row"><button id="v-grid" aria-pressed="true">Wiele ofert</button><button id="v-tree" aria-pressed="false">Jedna oferta</button><button id="v-cards" aria-pressed="false">Podgląd kart</button></div><button id="all" aria-pressed="false">Wszystkie pola</button></div>
+<div class="row bar" id="crumb" hidden></div>
+<div id="offers"><div id="tree" hidden></div><div class="grid" id="grid" tabindex="0" aria-label="Tabela pól"></div><div class="cards" id="cards" hidden></div></div></section>
 </div></div></main>
 
 <style>
@@ -99,7 +104,7 @@ const RULES=[['Id wskazuje ofertę','Pod nim, z wcięciem, tylko to, co się zmi
 ['Nawias znajduje element po nazwie','Kolejność na liście przestaje mieć znaczenie. `[+nazwa]` go utworzy.','prices[potem].amount: 119,99\nstickers += $gwiazdka'],
 ['Gwiazdka to wszystkie oferty','Wygrywa zapis bardziej szczegółowy: konkretne id, potem warunek, na końcu sama gwiazdka.','* if umowa = 24 and cena > 100\n  hasło: Hit']];
 const TABS=[['script','Zmiany'],['dictionary','Słownik'],['doc','Oferty (JSON)']];
-let st={tab:'script',script:START.script,dictionary:START.dictionary,doc:START.doc},view='after',look='grid',all=false,reply=null,lit=0,eng=null,timer=0;
+let st={tab:'script',script:START.script,dictionary:START.dictionary,doc:START.doc},view='after',look='grid',all=false,focus='',sel='love-24',reply=null,lit=0,eng=null,timer=0;
 try{const s=localStorage.getItem('impex-sheet');if(s)st.script=s}catch{}
 const clone=x=>JSON.parse(JSON.stringify(x)),enc=new TextEncoder,dec=new TextDecoder;
 
@@ -130,16 +135,37 @@ function card(o,ch,cls){const hit=p=>ch.find(c=>c.path!==''&&(c.path===p||p.star
 function dict(){const al={},key={};for(const l of st.dictionary.split('\n')){let m=/^alias\s+([^\s:]+)\s*:\s*(.+?)\s*$/.exec(l);if(m)al[m[2]]=m[1];m=/^key\s+([^\s:]+)\s*:\s*(\S+)/.exec(l);if(m)key[m[1]]=m[2]}return{al,key}}
 function leaves(o,key){const out=new Map;(function w(v,p,l,name){if(v&&typeof v==='object'&&!v.root){if(Array.isArray(v))v.forEach((x,i)=>{const k=x?.[key[name]||'id'];w(x,`${p}/${i}`,`${l}[${k??i}]`,'')});else for(const k in v)w(v[k],`${p}/${k.replace(/~/g,'~0').replace(/\//g,'~1')}`,l?`${l}.${k}`:k,k)}else out.set(l,{p,v})})(o,'','','');out.delete('id');return out}
 const text=v=>v===null?'null':v?.root?rich(v):String(v);
-function table(list,base,ch,gone){const {al,key}=dict(),now=list.map(o=>leaves(o,key)),old=new Map(base.map(o=>[o.id,leaves(o,key)])),born=new Set(ch.filter(c=>c.path===''&&c.kind==='add').map(c=>c.id));
- const differs=(id,l,x)=>view==='after'&&!born.has(id)&&JSON.stringify(old.get(id)?.get(l)?.v)!==JSON.stringify(x?.v);
- const cols=new Set(Object.keys(al).filter(l=>now.some(m=>m.has(l))));list.forEach((o,i)=>{for(const l of new Set([...now[i].keys(),...(old.get(o.id)?.keys()||[])]))if(all||differs(o.id,l,now[i].get(l)))cols.add(l)});
- $('grid').innerHTML=`<table><thead><tr><th scope="col">id</th>${[...cols].map(l=>`<th scope="col">${esc(al[l]||l)}${al[l]?`<small>${esc(l)}</small>`:''}</th>`).join('')}</tr></thead><tbody>${list.map((o,i)=>`<tr class="${born.has(o.id)?'fresh':''}"><th scope="row">${esc(o.id)}${born.has(o.id)?'<small>nowa</small>':''}</th>${[...cols].map(l=>{const x=now[i].get(l),was=old.get(o.id)?.get(l),d=differs(o.id,l,x),fx=x&&view==='after'?formula(o.id,x.p):'',can=view==='after'&&(x||!l.includes('['));
-  const v=x?esc(text(x.v)):'<span class="t-c nil">–</span>';return `<td title="${esc((d&&was?text(was.v)+' → ':'')+(x?text(x.v):''))}" data-id="${esc(o.id)}" data-path="${esc(x?.p||'')}"${d?' class="on"':''}>${d&&was?`<span class="was">${esc(text(was.v))}</span>`:''}${can?`<button class="edit" data-id="${esc(o.id)}" data-f="${esc(al[l]||l)}" data-v="${esc(fx||(x?text(x.v):''))}" aria-label="Zmień: ${esc(al[l]||l)}, ${esc(o.id)}">${v}</button>`:v}${fx?`<span class="fx">${esc(fx)}</span>`:''}</td>`}).join('')}</tr>`).join('')}${gone.map(o=>`<tr class="gone"><th scope="row">${esc(o.id)}<small>usunięta</small></th><td colspan="${cols.size}"></td></tr>`).join('')}</tbody></table>`}
+// What the three views share: labelled leaves before and after, and one editable value.
+function sheet(list,base,ch){const {al,key}=dict(),now=new Map(list.map(o=>[o.id,leaves(o,key)])),old=new Map(base.map(o=>[o.id,leaves(o,key)])),born=new Set(ch.filter(c=>c.path===''&&c.kind==='add').map(c=>c.id));
+ const elems=new Map(list.map(o=>{const s=new Set;for(const l of now.get(o.id).keys())for(let i=l.indexOf(']');i>=0;i=l.indexOf(']',i+1))s.add(l.slice(0,i+1));return[o.id,s]}));
+ const differs=(id,l)=>view==='after'&&!born.has(id)&&JSON.stringify(old.get(id)?.get(l)?.v)!==JSON.stringify(now.get(id)?.get(l)?.v);
+ // A missing named element is written with a plus, so it gets created; a missing number cannot be.
+ const field=(id,l)=>{if(now.get(id)?.has(l))return al[l]||l;let out='',at=0,ok=true;for(const m of l.matchAll(/\[([^\]]*)\]/g)){const upto=l.slice(0,m.index+m[0].length);if(!elems.get(id)?.has(upto)){if(/^\d+$/.test(m[1]))ok=false;out+=l.slice(at,m.index)+`[+${m[1]}]`}else out+=l.slice(at,m.index)+m[0];at=m.index+m[0].length}return ok?(out===l.slice(0,at)&&al[l]||out+l.slice(at)):''};
+ const value=(id,l)=>{const x=now.get(id)?.get(l),was=old.get(id)?.get(l),d=differs(id,l),fx=x&&view==='after'?formula(id,x.p):'',name=view==='after'?field(id,l):'',v=x?esc(text(x.v)):'<span class="t-c nil">–</span>';
+  return{d,x,tip:(d&&was?text(was.v)+' → ':'')+(x?text(x.v):''),html:`${d&&was?`<span class="was">${esc(text(was.v))}</span>`:''}${name?`<button class="edit" data-id="${esc(id)}" data-f="${esc(name)}" data-v="${esc(fx||(x?text(x.v):''))}" aria-label="Zmień: ${esc(name)}, ${esc(id)}">${v}</button>`:v}${fx?`<span class="fx">${esc(fx)}</span>`:''}`}};
+ return{al,now,old,born,differs,value}}
+const under=(l,f)=>!f||l===f||l.startsWith(f+'.')||l.startsWith(f+'[');
+function table(k,list,gone){const {al,now,old,born,differs,value}=k,td=(id,l)=>{const c=value(id,l);return `<td title="${esc(c.tip)}" data-id="${esc(id)}" data-path="${esc(c.x?.p||'')}"${c.d?' class="on"':''}>${c.html}</td>`};
+ const every=new Set;for(const o of list)for(const l of [...now.get(o.id).keys(),...(old.get(o.id)?.keys()||[])])if(under(l,focus))every.add(l);
+ const isList=focus&&[...every].some(l=>l.startsWith(focus+'['));let head,rows;
+ const rh=(o,x)=>`<th scope="row"><button class="edit" data-sel="${esc(o.id)}">${esc(o.id)}</button>${born.has(o.id)&&!x?'<small>nowa</small>':''}</th>`;
+ if(isList){const cut=l=>{const e=l.indexOf(']',focus.length);return[l.slice(focus.length+1,e),l.slice(e+1).replace(/^\./,'')]},cols=[...new Set([...every].map(l=>cut(l)[1]))];
+  head=`<th scope="col">id</th><th scope="col">element</th>${cols.map(c=>`<th scope="col">${esc(c)}</th>`).join('')}`;
+  rows=list.map(o=>{const els=[...new Set([...now.get(o.id).keys(),...(old.get(o.id)?.keys()||[])].filter(l=>l.startsWith(focus+'[')).map(l=>cut(l)[0]))];return els.map((e,i)=>`<tr class="${born.has(o.id)?'fresh':''}">${rh(o,i)}<td>${/^\d+$/.test(e)?`nr ${+e+1}`:esc(e)}</td>${cols.map(c=>td(o.id,`${focus}[${e}]${c?'.'+c:''}`)).join('')}</tr>`).join('')}).join('')}
+ else{const cols=focus?[...every]:[...new Set([...Object.keys(al).filter(l=>every.has(l)),...[...every].filter(l=>all||list.some(o=>differs(o.id,l)))])];
+  head=`<th scope="col">id</th>${cols.map(l=>`<th scope="col">${esc(focus?l.slice(focus.length).replace(/^\./,'')||l:al[l]||l)}${!focus&&al[l]?`<small>${esc(l)}</small>`:''}</th>`).join('')}`;
+  rows=list.map(o=>`<tr class="${born.has(o.id)?'fresh':''}">${rh(o)}${cols.map(l=>td(o.id,l)).join('')}</tr>`).join('')+(focus?'':gone.map(o=>`<tr class="gone"><th scope="row">${esc(o.id)}<small>usunięta</small></th><td colspan="${cols.length}"></td></tr>`).join(''))}
+ $('grid').innerHTML=`<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`}
+function tree(k,list){if(!list.some(o=>o.id===sel))sel=list[0]?.id;const {now,old,al,value}=k,ls=[...new Set([...(now.get(sel)?.keys()||[]),...(old.get(sel)?.keys()||[])])],seen=new Set;let h='';
+ for(const l of ls){const cuts=[];for(let i=1;i<l.length;i++)if(l[i]==='['||(l[i]==='.'&&l.lastIndexOf('[',i)<=l.lastIndexOf(']',i)))cuts.push(i);let from=0,d=0;
+  for(const c of cuts){const b=l.slice(0,c);if(!seen.has(b)){seen.add(b);const n=l.slice(from,c).replace(/^\./,'');h+=`<li style="--d:${d}"><span class="nm">${esc(n)}</span><span></span><button class="piv" data-go="${esc(b)}" aria-label="${esc(b)} we wszystkich ofertach">we wszystkich</button></li>`}from=c;d++}
+  const v=value(sel,l),n=l.slice(from).replace(/^\./,'');h+=`<li style="--d:${d}"${v.d?' class="on"':''}><span class="nm leaf">${esc(n)}${al[l]?`<small>${esc(al[l])}</small>`:''}</span><span class="val" data-id="${esc(sel)}" data-path="${esc(v.x?.p||'')}">${v.html}</span><button class="piv" data-go="${esc(l)}" aria-label="${esc(l)} we wszystkich ofertach">we wszystkich</button></li>`}
+ $('tree').innerHTML=`<div class="row who">${list.map(o=>`<button data-sel="${esc(o.id)}" aria-pressed="${o.id===sel}">${esc(o.id)}</button>`).join('')}</div><ul>${h}</ul>`}
 function draw(){let base=[];try{base=JSON.parse(st.doc)}catch{}
  const ok=reply?.ok,list=view==='after'&&ok?reply.doc:base,ch=ok?reply.changes:[];
  if(Array.isArray(list)){const gone=view==='after'?base.filter?.(o=>!list.some(n=>n.id===o.id))||[]:[];
-  $('cards').innerHTML=list.map(o=>card(o,view==='after'?ch.filter(c=>c.id===o.id):[],view==='after'&&ch.some(c=>c.id===o.id&&c.path===''&&c.kind==='add')?'fresh':'')).join('')+gone.map(o=>card(o,[],'gone')).join('');table(list,base,ch,gone)}
- $('grid').hidden=look!=='grid';$('cards').hidden=look!=='cards';$('all').hidden=look!=='grid';$('v-grid').setAttribute('aria-pressed',look==='grid');$('v-cards').setAttribute('aria-pressed',look==='cards');$('all').setAttribute('aria-pressed',all);
+  $('cards').innerHTML=list.map(o=>card(o,view==='after'?ch.filter(c=>c.id===o.id):[],view==='after'&&ch.some(c=>c.id===o.id&&c.path===''&&c.kind==='add')?'fresh':'')).join('')+gone.map(o=>card(o,[],'gone')).join('');const k=sheet(list,base,ch);table(k,list,gone);tree(k,list)}
+ $('grid').hidden=look!=='grid';$('cards').hidden=look!=='cards';$('tree').hidden=look!=='tree';$('all').hidden=look!=='grid'||!!focus;$('crumb').hidden=look!=='grid'||!focus;$('crumb').innerHTML=`<span>Tylko <code>${esc(focus)}</code></span><button id="unfocus">Pokaż wszystko</button>`;$('v-tree').setAttribute('aria-pressed',look==='tree');$('v-grid').setAttribute('aria-pressed',look==='grid');$('v-cards').setAttribute('aria-pressed',look==='cards');$('all').setAttribute('aria-pressed',all);
  $('before').setAttribute('aria-pressed',view==='before');$('after').setAttribute('aria-pressed',view==='after');
  $('count').textContent=ok?`Zmiany: ${ch.length}`:'Zmiany: skrypt ma błąd';
  $('log').innerHTML=ch.map(c=>`<li><button data-l="${c.no}"><span>linia ${c.no}</span><code>${esc(c.id+c.path)}</code><span>${c.path===''?(c.kind==='add'?'nowa oferta':'usunięta oferta'):`${c.old!=null?`<s>${esc(plain(c.old))}</s> `:''}${c.new!=null?esc(Array.isArray(c.new)?c.new.map(plain).join(', '):plain(c.new)):c.kind==='remove'?'usunięte':'null'}`}</span></button></li>`).join('');
@@ -154,7 +180,7 @@ function setScript(s){st.script=s;st.tab='script';lit=0;show();run()}
 /// Writes one card edit back into the script.
 function write(id,field,value){const line=value.startsWith('=')?`  ${field} ${value}`:`  ${field}: ${/^["[{]/.test(value)?JSON.stringify(value):value}`,L=st.script.replace(/\s+$/,'').split('\n');
  const head=L.findIndex(l=>l.replace(/:\s*$/,'').trim()===id||(l.startsWith('+'+id)&&/^(\s|:|$)/.test(l.slice(id.length+1))&&!l.includes('|')));let out=[...L];
- if(head>=0){let e=head+1,at=-1;while(e<L.length&&(/^\s/.test(L[e])||L[e]===''))e++;while(e>head+1&&L[e-1]==='')e--;for(let i=head+1;i<e;i++)if(L[i].trim().startsWith(field)&&/^\s*[:=]/.test(L[i].trim().slice(field.length)))at=i;if(at>=0)out[at]=line;else out.splice(e,0,line)}
+ if(head>=0){let e=head+1,at=-1;while(e<L.length&&(/^\s/.test(L[e])||L[e]===''))e++;while(e>head+1&&L[e-1]==='')e--;const bare=x=>x.replaceAll('[+','['),want=bare(field);for(let i=head+1;i<e;i++){const t=bare(L[i].trim());if(t.startsWith(want)&&/^\s*[:=]/.test(t.slice(want.length)))at=i}if(at>=0){const p=/^\s*(\S.*?)\s*[:=]/.exec(L[at]);out[at]=L[at].includes('[+')?line.replace(field,p[1]):line}else out.splice(e,0,line)}
  else{const star=L.findIndex(l=>l.startsWith('*'));out.splice(star<0?L.length:star,0,...(star<0&&L.join('')?['']:[]),id,line,...(star<0?[]:['']))}
  let s=out.join('\n').replace(/^\n+/,'')+'\n';view='after';setScript(s);const n=st.script.split('\n').lastIndexOf(line)+1;lit=n;paint();seek(n)}
 function seek(n){const b=document.querySelector('.ed');b.scrollTop=Math.max(0,n*24-b.clientHeight/2)}
@@ -174,8 +200,8 @@ $('commit').onclick=()=>{if(reply?.ok){st.doc=JSON.stringify(reply.doc,null,2);s
 $('reset').onclick=()=>{st.doc=START.doc;st.dictionary=START.dictionary;setScript(START.script)};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('patch').textContent);$('copy').textContent='Skopiowano'}catch{$('copy').textContent='Zaznacz tekst niżej'}setTimeout(()=>$('copy').textContent='Kopiuj JSON Patch',1600)};
 $('log').onclick=e=>{const b=e.target.closest('button');if(b){st.tab='script';lit=+b.dataset.l;show();seek(lit);document.querySelector('.ed').scrollIntoView({block:'nearest'})}};
-$('v-grid').onclick=()=>{look='grid';draw()};$('v-cards').onclick=()=>{look='cards';draw()};$('all').onclick=()=>{all=!all;draw()};
-$('offers').onclick=e=>{const b=e.target.closest('.edit');if(!b)return;const i=document.createElement('input');i.id='cell';i.value=b.dataset.v;i.setAttribute('aria-label',b.dataset.f);b.replaceWith(i);i.focus();i.select();let done=false;const end=ok=>{if(done)return;done=true;const v=i.value.trim();if(ok&&v&&v!==b.dataset.v)write(b.dataset.id,b.dataset.f,v);else draw()};i.onblur=()=>end(true);i.onkeydown=k=>{if(k.key==='Enter')end(true);if(k.key==='Escape')end(false)}};
+$('v-grid').onclick=()=>{look='grid';draw()};$('v-tree').onclick=()=>{look='tree';draw()};$('crumb').onclick=e=>{if(e.target.closest('button')){focus='';draw()}};$('v-cards').onclick=()=>{look='cards';draw()};$('all').onclick=()=>{all=!all;draw()};
+$('offers').onclick=e=>{const go=e.target.closest('[data-go]'),who=e.target.closest('[data-sel]');if(go){focus=go.dataset.go;look='grid';draw();return}if(who){sel=who.dataset.sel;look='tree';draw();return}const b=e.target.closest('.edit');if(!b)return;const i=document.createElement('input');i.id='cell';i.value=b.dataset.v;i.setAttribute('aria-label',b.dataset.f);b.replaceWith(i);i.focus();i.select();let done=false;const end=ok=>{if(done)return;done=true;const v=i.value.trim();if(ok&&v&&v!==b.dataset.v)write(b.dataset.id,b.dataset.f,v);else draw()};i.onblur=()=>end(true);i.onkeydown=k=>{if(k.key==='Enter')end(true);if(k.key==='Escape')end(false)}};
 const go=async d=>{if(d?.st)st=d.st;show();draw();try{await boot();run()}catch(e){reply={ok:false,no:0,msg:'Ta przeglądarka nie uruchomiła silnika WebAssembly: '+e.message};draw()}};
 window.claude?.hot?.snapshot(()=>({st}));window.claude?.hot?.ready?window.claude.hot.ready(go):go(window.claude?.hot?.data??{});
 }</script></body></html>
