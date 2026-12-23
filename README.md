@@ -53,6 +53,24 @@ Zwykły tekst wpisany w pole sformatowane zamienia się w dokument Lexical (`**p
 `one default: attributes` w słowniku działa jak przełącznik: włączenie `default` w jednej ofercie wyłącza je w innych z tymi samymi `attributes`.
 Krótkie nazwy (`cena`) i klucze list są w `data/slownik.impex`.
 
+## Tabele
+
+Drugie wejście do tego samego silnika, dla redaktorów. Zmiana to lista tabel: zestaw, lista, tryb i wiersze.
+
+```
+Internet domowy	Oferty › Ceny	zastąp
+Kod oferty	Od miesiąca	Do miesiąca	Kwota
+net-600-24m	1	6	30
+net-600-24m	7	24	60
+```
+
+- Tryby: `zmień`, `dodaj lub zmień`, `zastąp`, `usuń` (w JSON-ie `update`, `upsert`, `replace`, `remove`).
+- Pusta komórka nic nie zmienia, `(wyczyść)` usuwa wartość. W JSON-ie to `null` i `""`.
+- Wiersz wskazuje klucz, nigdy pozycja. Kluczem ceny jest „Od miesiąca”; okresy jednej oferty nie mogą na siebie nachodzić.
+- `data/tabela/model.json` mówi, które listy i kolumny wolno zmieniać i jak nazywają się w formularzu. Reszta jest nietykalna.
+- `data/tabela/oferta.schema.json` to schemat oferty z propozycją zmian: wymagane `id`, pola `name`, `fromMonth`, `toMonth`.
+- Strona: `web/tabela.html`.
+
 ## Uruchomienie
 
     blood test
@@ -69,5 +87,6 @@ Strona: `web/index.html` przez dowolny serwer plików, np. `npx serve web`. Po z
 - `plan.blood`: arkusz, czyli zależności, pierwszeństwo i kolejność obliczeń
 - `engine.blood`: odczyt i zapis pól, porównanie, JSON Patch
 - `schema.blood`: typy i walidacja (podzbiór JSON Schema, bez `format`)
+- `table.blood`: tabele, błędy w komórkach i plan
 - `main.blood`: CLI i wejście dla przeglądarki
-- `impex_tests.blood`: przykłady; `law_tests.blood`: prawa silnika na losowych ofertach i skryptach (`pkg/verify`)
+- `impex_tests.blood`: przykłady; `table_tests.blood`: tabele; `law_tests.blood`: prawa silnika na losowych ofertach i skryptach (`pkg/verify`)

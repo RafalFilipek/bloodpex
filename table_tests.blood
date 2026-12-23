@@ -1,0 +1,174 @@
+namespace impex
+
+// Constants copied from data/tabela.
+
+const SETS: str = "[{\"name\":\"Internet domowy\",\"offers\":[{\"id\":\"net-600-24m\",\"name\":\"Internet 600 Mb/s\",\"default\":true,\"attributes\":[{\"attributeName\":\"umowa\",\"value\":{\"type\":\"STRING_ATTR\",\"stringValue\":\"24\"}},{\"attributeName\":\"tv\",\"value\":{\"type\":\"BOOLEAN_ATTR\",\"booleanValue\":false}}],\"prices\":[{\"fromMonth\":1,\"toMonth\":24,\"amount\":\"65\",\"suffix\":\"zł/mies.\"}],\"actions\":[{\"blockType\":\"action-link\",\"text\":\"Wybieram\",\"url\":\"/zamowienie\"}]},{\"id\":\"net-1g-24m\",\"name\":\"Internet 1 Gb/s\",\"default\":false,\"attributes\":[{\"attributeName\":\"umowa\",\"value\":{\"type\":\"STRING_ATTR\",\"stringValue\":\"24\"}},{\"attributeName\":\"tv\",\"value\":{\"type\":\"BOOLEAN_ATTR\",\"booleanValue\":false}}],\"prices\":[{\"fromMonth\":1,\"toMonth\":24,\"amount\":\"85\",\"suffix\":\"zł/mies.\"}],\"actions\":[{\"blockType\":\"action-link\",\"text\":\"Wybieram\",\"url\":\"/zamowienie\"}],\"heroText\":\"Hit\"},{\"id\":\"net-600-0m\",\"name\":\"Internet 600 Mb/s\",\"default\":false,\"attributes\":[{\"attributeName\":\"umowa\",\"value\":{\"type\":\"STRING_ATTR\",\"stringValue\":\"0\"}},{\"attributeName\":\"tv\",\"value\":{\"type\":\"BOOLEAN_ATTR\",\"booleanValue\":false}}],\"prices\":[{\"fromMonth\":1,\"toMonth\":null,\"amount\":\"95\",\"suffix\":\"zł/mies.\"}],\"actions\":[{\"blockType\":\"action-link\",\"text\":\"Wybieram\",\"url\":\"/zamowienie\"}]}]},{\"name\":\"Internet i telewizja\",\"offers\":[{\"id\":\"love-24m\",\"name\":\"Pakiet z telewizją\",\"default\":true,\"attributes\":[{\"attributeName\":\"umowa\",\"value\":{\"type\":\"STRING_ATTR\",\"stringValue\":\"24\"}},{\"attributeName\":\"tv\",\"value\":{\"type\":\"BOOLEAN_ATTR\",\"booleanValue\":true}}],\"prices\":[{\"fromMonth\":1,\"toMonth\":6,\"amount\":\"79,99\",\"suffix\":\"zł/mies.\"},{\"fromMonth\":7,\"toMonth\":24,\"amount\":\"109,99\",\"suffix\":\"zł/mies.\"}],\"actions\":[{\"blockType\":\"action-link\",\"text\":\"Wybieram\",\"url\":\"/zamowienie\"}],\"heroText\":\"Najczęściej wybierany\"},{\"id\":\"love-12m\",\"name\":\"Pakiet z telewizją\",\"default\":false,\"attributes\":[{\"attributeName\":\"umowa\",\"value\":{\"type\":\"STRING_ATTR\",\"stringValue\":\"12\"}},{\"attributeName\":\"tv\",\"value\":{\"type\":\"BOOLEAN_ATTR\",\"booleanValue\":true}}],\"prices\":[{\"fromMonth\":1,\"toMonth\":12,\"amount\":\"124,99\",\"suffix\":\"zł/mies.\"}],\"actions\":[{\"blockType\":\"action-link\",\"text\":\"Wybieram\",\"url\":\"/zamowienie\"}]}]}]"
+
+const OFFER: str = "{\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"title\":\"Oferta\",\"description\":\"Jedna oferta (karta) z listy offers w zestawie ofert (offer-sets)\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"id\",\"prices\"],\"properties\":{\"name\":{\"type\":[\"string\",\"null\"],\"description\":\"Nazwa oferty\"},\"default\":{\"type\":[\"boolean\",\"null\"],\"description\":\"Zaznaczona na start; jedna na dany zestaw attributes\"},\"attributes\":{\"type\":[\"array\",\"null\"],\"items\":{\"$$ref\":\"#/$$defs/attribute\"},\"description\":\"Ustawienia filtrów, przy których oferta się pokazuje\"},\"prices\":{\"type\":\"array\",\"minItems\":1,\"items\":{\"$$ref\":\"#/$$defs/price\"}},\"averagePrice\":{\"anyOf\":[{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"headerDescription\":{\"anyOf\":[{\"$$ref\":\"#/$$defs/richText\"},{\"type\":\"null\"}]},\"description\":{\"anyOf\":[{\"$$ref\":\"#/$$defs/richText\"},{\"type\":\"null\"}]},\"tooltip\":{\"type\":[\"string\",\"null\"]}}},{\"type\":\"null\"}]},\"descriptions\":{\"type\":[\"array\",\"null\"],\"items\":{\"$$ref\":\"#/$$defs/feature\"},\"description\":\"Cechy oferty\"},\"actions\":{\"type\":[\"array\",\"null\"],\"items\":{\"$$ref\":\"#/$$defs/action\"},\"maxItems\":4,\"description\":\"Przyciski i linki\"},\"heroText\":{\"type\":[\"string\",\"null\"],\"description\":\"Wyróżnienie, np. Najczęściej wybierany\"},\"stickers\":{\"type\":[\"array\",\"null\"],\"items\":{\"$$ref\":\"#/$$defs/sticker\"},\"maxItems\":3},\"sharedSchedule\":{\"type\":[\"string\",\"null\"],\"description\":\"ID harmonogramu współdzielonego; zamiast własnych dat\"},\"scheduleSide\":{\"enum\":[\"during\",\"outside\",null]},\"visibleFrom\":{\"type\":[\"string\",\"null\"],\"format\":\"date-time\"},\"visibleTo\":{\"type\":[\"string\",\"null\"],\"format\":\"date-time\"},\"visibleDays\":{\"enum\":[\"all\",\"weekends\",\"weekdays\",null]},\"id\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Kod oferty\"}},\"$$defs\":{\"attribute\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"attributeName\",\"value\"],\"properties\":{\"attributeName\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Identyfikator (key) filtra z zestawu\"},\"value\":{\"$$ref\":\"#/$$defs/attributeValue\"},\"id\":{\"type\":[\"string\",\"null\"]}}},\"attributeValue\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"type\"],\"properties\":{\"type\":{\"enum\":[\"BOOLEAN_ATTR\",\"NUMBER_ATTR\",\"STRING_ATTR\"]},\"booleanValue\":{\"type\":[\"boolean\",\"null\"]},\"numberValue\":{\"type\":[\"number\",\"null\"]},\"stringValue\":{\"type\":[\"string\",\"null\"]}},\"allOf\":[{\"if\":{\"properties\":{\"type\":{\"const\":\"NUMBER_ATTR\"}}},\"then\":{\"required\":[\"numberValue\"],\"properties\":{\"numberValue\":{\"type\":\"number\"}}}},{\"if\":{\"properties\":{\"type\":{\"const\":\"STRING_ATTR\"}}},\"then\":{\"required\":[\"stringValue\"],\"properties\":{\"stringValue\":{\"type\":\"string\",\"minLength\":1}}}}]},\"price\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"fromMonth\",\"amount\"],\"properties\":{\"fromMonth\":{\"type\":\"integer\",\"description\":\"Od miesiąca; klucz ceny w ofercie\"},\"toMonth\":{\"type\":[\"integer\",\"null\"],\"description\":\"Do miesiąca\"},\"prefix\":{\"type\":[\"string\",\"null\"],\"description\":\"Przed kwotą, np. od\"},\"amount\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Kwota jako tekst, np. 104,99\"},\"suffix\":{\"type\":[\"string\",\"null\"],\"description\":\"Po kwocie, np. zł/mies.\"},\"notice\":{\"type\":[\"string\",\"null\"]},\"description\":{\"anyOf\":[{\"$$ref\":\"#/$$defs/richText\"},{\"type\":\"null\"}]},\"accessibleText\":{\"type\":[\"string\",\"null\"],\"description\":\"Cena słowami dla czytnika ekranu\"},\"id\":{\"type\":[\"string\",\"null\"]}}},\"feature\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"title\"],\"properties\":{\"title\":{\"type\":\"string\",\"minLength\":1},\"description\":{\"anyOf\":[{\"$$ref\":\"#/$$defs/richText\"},{\"type\":\"null\"}]},\"icon\":{\"type\":[\"string\",\"null\"],\"description\":\"Nazwa ikony\"},\"id\":{\"type\":[\"string\",\"null\"]}}},\"sticker\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"text\"],\"properties\":{\"text\":{\"type\":\"string\",\"minLength\":1},\"icon\":{\"type\":[\"string\",\"null\"]},\"id\":{\"type\":[\"string\",\"null\"]}}},\"action\":{\"oneOf\":[{\"$$ref\":\"#/$$defs/actionLink\"},{\"$$ref\":\"#/$$defs/actionDialogFeatures\"},{\"$$ref\":\"#/$$defs/actionCmb\"},{\"$$ref\":\"#/$$defs/actionDialogWwt\"}]},\"actionLink\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"blockType\",\"text\"],\"properties\":{\"blockType\":{\"const\":\"action-link\"},\"text\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Tekst przycisku lub linku\"},\"ariaLabel\":{\"type\":[\"string\",\"null\"],\"description\":\"Pełna nazwa dla czytnika ekranu, musi zawierać text\"},\"page\":{\"type\":[\"string\",\"null\"],\"description\":\"ID strony w CMS\"},\"url\":{\"type\":[\"string\",\"null\"],\"description\":\"Np. /kontakt, https://…, tel:…, mailto:…\"},\"target\":{\"enum\":[\"SELF\",\"BLANK\",null]},\"rel\":{\"type\":[\"array\",\"null\"],\"items\":{\"enum\":[\"nofollow\",\"sponsored\"]}},\"blockName\":{\"type\":[\"string\",\"null\"]},\"id\":{\"type\":[\"string\",\"null\"]}},\"anyOf\":[{\"required\":[\"page\"],\"properties\":{\"page\":{\"type\":\"string\",\"minLength\":1}}},{\"required\":[\"url\"],\"properties\":{\"url\":{\"type\":\"string\",\"minLength\":1}}}]},\"actionDialogFeatures\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"blockType\",\"text\",\"title\"],\"properties\":{\"blockType\":{\"const\":\"action-dialog-features\"},\"text\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Tekst przycisku lub linku\"},\"ariaLabel\":{\"type\":[\"string\",\"null\"],\"description\":\"Pełna nazwa dla czytnika ekranu, musi zawierać text\"},\"title\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Nagłówek okna\"},\"features\":{\"type\":[\"array\",\"null\"],\"items\":{\"type\":\"object\",\"required\":[\"blockType\"],\"properties\":{\"blockType\":{\"enum\":[\"feature-text\",\"feature-bullet-list\",\"feature-table\",\"feature-message\",\"feature-infotip\",\"feature-icon-list\",\"feature-tv-channels\",\"feature-separator\",\"feature-tabs\",\"feature-expander\",\"feature-group\"]}}},\"description\":\"Treść okna. Pola poszczególnych bloków nie są tu rozpisane.\"},\"actions\":{\"type\":[\"array\",\"null\"],\"items\":{\"oneOf\":[{\"$$ref\":\"#/$$defs/actionLink\"},{\"$$ref\":\"#/$$defs/actionCmb\"},{\"$$ref\":\"#/$$defs/actionDialogWwt\"}]},\"maxItems\":4},\"blockName\":{\"type\":[\"string\",\"null\"]},\"id\":{\"type\":[\"string\",\"null\"]}}},\"actionCmb\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"blockType\",\"text\",\"description\",\"queue\",\"personalScenario\"],\"properties\":{\"blockType\":{\"const\":\"action-cmb\"},\"text\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Tekst przycisku lub linku\"},\"ariaLabel\":{\"type\":[\"string\",\"null\"],\"description\":\"Pełna nazwa dla czytnika ekranu, musi zawierać text\"},\"description\":{\"type\":\"string\",\"minLength\":1},\"queue\":{\"type\":\"string\",\"minLength\":1},\"personalScenario\":{\"type\":\"string\",\"minLength\":1},\"profile\":{\"type\":[\"string\",\"null\"]},\"blockName\":{\"type\":[\"string\",\"null\"]},\"id\":{\"type\":[\"string\",\"null\"]}}},\"actionDialogWwt\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"blockType\",\"text\"],\"properties\":{\"blockType\":{\"const\":\"action-dialog-wwt\"},\"text\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Tekst przycisku lub linku\"},\"ariaLabel\":{\"type\":[\"string\",\"null\"],\"description\":\"Pełna nazwa dla czytnika ekranu, musi zawierać text\"},\"offerConfig\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"preset\":{\"type\":[\"string\",\"null\"],\"description\":\"ID procesu sprzedaży\"},\"factory\":{\"enum\":[\"SIMFREE\",\"MOBILE\",\"FIX\",\"CONVERGENT\",null]},\"market\":{\"enum\":[\"B2C\",\"B2B_SOHO\",\"B2B\",null]},\"source\":{\"enum\":[\"VIRTUOSO\",\"VIRTUOSO_LOGIN\",\"PRODUCT_LIST\",\"OFFER_TABLE\",\"PRODUCT_CARD\",\"CONFIRM_CART\",\"FIX_ACTIVATION\",\"CONVERGENT_RETENTION_V2\",\"FIX_RETENTION_V2\",\"CONVERGENT_ACTIVATION\",\"SHOP\",\"RUN_UP\",\"FIX_ACTIVATION_B2B\",\"FIX_RETENTION_B2B\",\"HYBRIS_CART\",\"APPLICATION\",\"UPSELL_CONVERGENT\",\"FIXED_DATA_ACTIVATION\",\"FIXED_DATA_RETENTION\",\"DATA_LDF_ACTIVATION\",\"DATA_LDF_RETENTION\",\"MOBILE_SIMPLIFICATION\",\"WWT_ALTERNATIVE_STEP\",\"MNP_PREPAID\",\"MOBILE_FOR\",\"BUYBACK\",null]},\"offerType\":{\"type\":[\"string\",\"null\"]},\"process\":{\"type\":[\"string\",\"null\"]},\"loyaltyLength\":{\"type\":[\"number\",\"null\"]},\"bitrate\":{\"type\":[\"string\",\"null\"]},\"withTv\":{\"type\":[\"boolean\",\"null\"]},\"withNetflix\":{\"type\":[\"boolean\",\"null\"]}}},\"blockName\":{\"type\":[\"string\",\"null\"]},\"id\":{\"type\":[\"string\",\"null\"]}}},\"richText\":{\"type\":\"object\",\"description\":\"Tekst sformatowany w formacie edytora Lexical\",\"required\":[\"root\"],\"properties\":{\"root\":{\"type\":\"object\",\"required\":[\"type\",\"version\",\"children\"],\"properties\":{\"type\":{\"const\":\"root\"},\"version\":{\"type\":\"integer\"},\"direction\":{\"enum\":[\"ltr\",\"rtl\",null]},\"format\":{\"type\":\"string\"},\"indent\":{\"type\":\"integer\"},\"children\":{\"type\":\"array\",\"items\":{\"$$ref\":\"#/$$defs/richTextNode\"}}}}}},\"richTextNode\":{\"type\":\"object\",\"required\":[\"type\",\"version\"],\"properties\":{\"type\":{\"type\":\"string\"},\"version\":{\"type\":\"integer\"},\"text\":{\"type\":\"string\"},\"children\":{\"type\":\"array\",\"items\":{\"$$ref\":\"#/$$defs/richTextNode\"}}}}}}"
+
+const MODEL: str = "{\"lists\":[{\"label\":\"Oferty\",\"key\":{\"label\":\"Kod oferty\",\"path\":\"id\"},\"columns\":[{\"label\":\"Nazwa\",\"path\":\"name\"},{\"label\":\"Wyróżnienie\",\"path\":\"heroText\"},{\"label\":\"Umowa (mies.)\",\"path\":\"attributes[+umowa].value.stringValue\",\"also\":[{\"path\":\"attributes[+umowa].value.type\",\"value\":\"STRING_ATTR\"}]},{\"label\":\"Telewizja\",\"path\":\"attributes[+tv].value.booleanValue\",\"also\":[{\"path\":\"attributes[+tv].value.type\",\"value\":\"BOOLEAN_ATTR\"}]},{\"label\":\"Wybrana na start\",\"path\":\"default\"},{\"label\":\"Widoczna od\",\"path\":\"visibleFrom\"},{\"label\":\"Widoczna do\",\"path\":\"visibleTo\"},{\"label\":\"Dni widoczności\",\"path\":\"visibleDays\"}]},{\"label\":\"Oferty › Ceny\",\"list\":\"prices\",\"parent\":\"Kod oferty\",\"key\":{\"label\":\"Od miesiąca\",\"path\":\"fromMonth\"},\"from\":\"fromMonth\",\"to\":\"toMonth\",\"columns\":[{\"label\":\"Do miesiąca\",\"path\":\"toMonth\"},{\"label\":\"Kwota\",\"path\":\"amount\",\"kind\":\"kwota\"},{\"label\":\"Jednostka\",\"path\":\"suffix\"},{\"label\":\"Dopisek\",\"path\":\"notice\"}]},{\"label\":\"Oferty › Naklejki\",\"list\":\"stickers\",\"parent\":\"Kod oferty\",\"key\":{\"label\":\"Tekst\",\"path\":\"text\"},\"columns\":[{\"label\":\"Ikona\",\"path\":\"icon\"}]}]}"
+
+const KEYS: str = "key attributes: attributeName\nkey descriptions: title\nkey actions: text\n\none default: attributes\n"
+
+const SAMPLE: str = "Zmiana\tZGL-1024 Ceny zimowe\n\nInternet domowy\tOferty\tdodaj lub zmień\nKod oferty\tNazwa\tWyróżnienie\tUmowa (mies.)\tTelewizja\nnet-600-24m\tInternet 600 Mb/s\t\t\t\nnet-1g-24m\tInternet 1 Gb/s\tNajczęściej wybierany\t\t\nnet-2g-24m\tInternet 2 Gb/s\t\t24\tnie\n\nInternet domowy\tOferty › Ceny\tzastąp\nKod oferty\tOd miesiąca\tDo miesiąca\tKwota\tJednostka\nnet-600-24m\t1\t6\t30\tzł/mies.\nnet-600-24m\t7\t24\t60\tzł/mies.\nnet-2g-24m\t1\t6\t50\tzł/mies.\nnet-2g-24m\t7\t24\t100\tzł/mies.\n\nInternet i telewizja\tOferty › Ceny\tzmień\nKod oferty\tOd miesiąca\tKwota\nlove-24m\t1\t69,99\nlove-12m\t1\t119,99\n"
+
+
+priv fn js(text: str) -> std.json.Value { std.json.Value.parse(text) ?? std.json.Value.Null }
+
+priv fn sets_now() -> Vec<OfferSet> { std.json.decode<Vec<OfferSet>>(SETS) ?? [] }
+
+priv fn weigh(sets: Vec<OfferSet>, change: std.json.Value) -> TableReply {
+    answer_tables(TableRequest {
+        sets: sets.clone(), schema: js(OFFER), model: std.json.decode<Model>(MODEL) ?? Model { lists: [] },
+        dictionary: KEYS.clone(), change: change.clone(),
+    })
+}
+
+priv fn pasted(text: str) -> TableReply { weigh(sets_now(), from_paste(text)) }
+
+/// The first problem as `table.row.col msg`.
+priv fn first_problem(r: TableReply) -> str {
+    if r.problems.len() == 0 { return "(brak)" }
+    let p = r.problems[0]
+    "${p.table}.${p.row}.${p.col} ${p.msg}"
+}
+
+/// A value in the result of a paste, or its first problem.
+priv fn result(text: str, set: u64, pointer: str) -> str {
+    let r = pasted(text)
+    if !r.ok { return first_problem(r) }
+    if dig(r.sets[set].offers, tokens(pointer), 0) is .Some(v) { v.encode() } else { "(brak)" }
+}
+
+const OFFERS: str = "Internet domowy\tOferty\t"
+const PRICES: str = "Internet domowy\tOferty › Ceny\t"
+
+test "table: the brief's example runs end to end" {
+    let r = pasted(SAMPLE)
+    assert first_problem(r) == "(brak)"
+    assert result(SAMPLE, 0, "/0/prices") == "[{\"fromMonth\":1,\"toMonth\":6,\"amount\":\"30\",\"suffix\":\"zł/mies.\"},{\"fromMonth\":7,\"toMonth\":24,\"amount\":\"60\",\"suffix\":\"zł/mies.\"}]"
+    assert result(SAMPLE, 0, "/3/id") == "\"net-2g-24m\"" && result(SAMPLE, 0, "/3/attributes/0/value/type") == "\"STRING_ATTR\""
+    assert result(SAMPLE, 1, "/0/prices/0/amount") == "\"69,99\"" && result(SAMPLE, 1, "/0/prices/1/amount") == "\"109,99\""
+    let again = weigh(r.sets, from_paste(SAMPLE))
+    assert again.ok && again.plan.len() == 0
+}
+
+test "table: the plan speaks in codes, rows and form fields" {
+    let r = pasted("${PRICES}zmień\nKod oferty\tOd miesiąca\tKwota\nnet-1g-24m\t1\t79,99\n")
+    assert r.plan.len() == 1
+    let s = r.plan[0]
+    assert s.id == "net-1g-24m" && s.key == "1" && s.field == "Kwota" && s.old == .Some("85".clone()) && s.new == .Some("79,99".clone())
+    assert s.table == 0 && s.row == 1 && s.col == 2
+}
+
+test "table: the JSON form of the brief is the same change" {
+    let change = js("{\"name\":\"x\",\"tables\":[{\"in\":\"Zestaw ofert: Internet domowy\",\"list\":\"Oferty\",\"mode\":\"upsert\",\"rows\":[[\"Kod oferty [klucz]\",\"Nazwa\",\"Wyróżnienie\"],[\"net-600-24m\",\"Internet 600 Mb/s\",null],[\"net-1g-24m\",\"Internet 1 Gb/s\",\"\"]]},{\"in\":\"Zestaw ofert: Internet domowy\",\"list\":\"Oferty › Ceny\",\"mode\":\"replace\",\"rows\":[[\"Kod oferty [rodzic]\",\"Od miesiąca [klucz]\",\"Do miesiąca\",\"Kwota\"],[\"net-600-24m\",1,6,30],[\"net-600-24m\",7,24,60]]}]}")
+    let r = weigh(sets_now(), change)
+    assert first_problem(r) == "(brak)"
+    let offers = r.sets[0].offers.clone()
+    assert dig(offers, tokens("/1/heroText"), 0).is_none()
+    assert dig(offers, tokens("/0/prices/1/amount"), 0) == .Some(std.json.Value.Str("60"))
+}
+
+test "table: modes" {
+    assert result("${OFFERS}zmień\nKod oferty\tNazwa\nnowa\tX\n", 0, "") == "0.1.0 nie ma oferty „nowa”"
+    assert result("${OFFERS}dodaj lub zmień\nKod oferty\tNazwa\nnowa\tX\n", 0, "") == "0.1.0 oferta `nowa` jest niekompletna: nie ma ani jednego wiersza w tabeli „Oferty › Ceny”"
+    assert result("${OFFERS}usuń\nKod oferty\nnet-1g-24m\n", 0, "/1/id") == "\"net-600-0m\""
+    let kept = pasted("${OFFERS}zastąp\nKod oferty\nnet-1g-24m\n")
+    assert kept.ok && kept.sets[0].offers.len() == 1 && kept.plan.len() == 2 && kept.plan[0].kind == "remove"
+    assert result("${PRICES}zmień\nKod oferty\tOd miesiąca\tKwota\nnet-1g-24m\t7\t1\n", 0, "").contains("nie ma wiersza „7”; ma: 1")
+    assert result("${PRICES}dodaj lub zmień\nKod oferty\tOd miesiąca\tDo miesiąca\tKwota\nnet-1g-24m\t25\t36\t1\n", 0, "/1/prices/1/fromMonth") == "25"
+    assert result("Internet i telewizja\tOferty › Ceny\tusuń\nKod oferty\tOd miesiąca\nlove-24m\t7\n", 1, "/0/prices/1") == "(brak)"
+    assert result("Internet i telewizja\tOferty › Ceny\tzastąp\nKod oferty\tOd miesiąca\tDo miesiąca\nlove-24m\t7\t24\n", 1, "/0/prices") == "[{\"fromMonth\":7,\"toMonth\":24,\"amount\":\"109,99\",\"suffix\":\"zł/mies.\"}]"
+}
+
+test "table: every bad cell is reported at once, where it stands" {
+    let r = pasted("${OFFERS}zmień\nKod oferty\tWidoczna od\tDni widoczności\tTelewizja\nnet-1g-24m\t32.13.2027 08:00\tweekend\tmoże\nnet-1g-24m\t\t\t\n")
+    assert r.problems.len() == 4 && r.sets.len() == 0
+    assert first_problem(r).starts_with("0.1.1 „32.13.2027 08:00” to nie data")
+    assert r.problems[1].msg.contains("czy chodziło o „weekends”") && r.problems[2].col == 3
+    assert r.problems[3].msg == "ten klucz jest już w komórce A2 w tabeli 1"
+    assert result("${OFFERS}zmień\nKod oferty\tNazwaa\nnet-1g-24m\tx\n", 0, "").starts_with("0.0.1 nie ma kolumny „Nazwaa”; czy chodziło o „Nazwa”?")
+    assert result("Internet domwy\tOferty\tzmień\nKod oferty\n", 0, "") == "0.-1.-1 nie ma zestawu „Internet domwy”; czy chodziło o „Internet domowy”?"
+    assert result("${OFFERS}zmień\nKod oferty\tNazwa\nnet-1g-24n\tx\n", 0, "") == "0.1.0 nie ma oferty „net-1g-24n”; czy chodziło o „net-1g-24m”?"
+    assert result("${PRICES}zmień\nKod oferty\tOd miesiąca\tKwota\nnet-1g-24m\t1\tdużo\n", 0, "").starts_with("0.1.2 „dużo” to nie kwota")
+    assert result("${OFFERS}zmień\nKod oferty\tNazwa\nnet-1g-24m\t<b>x</b>\n", 0, "").contains("HTML nie jest dozwolony")
+}
+
+test "table: a wrong code does not hide a wrong amount, nor the other way round" {
+    let r = pasted("${PRICES}zmień\nKod oferty\tOd miesiąca\tKwota\nnet-9g\t1\tdużo\nnet-1g-24m\t1\tmało\n")
+    assert r.problems.len() == 3
+    assert pasted("${OFFERS}dodaj lub zmień\nKod oferty\nn\n\n${PRICES}dodaj lub zmień\nKod oferty\tOd miesiąca\tKwota\nn\t1\t5\n").ok
+}
+
+test "table: periods of one offer may not overlap" {
+    assert result("${PRICES}dodaj lub zmień\nKod oferty\tOd miesiąca\tDo miesiąca\tKwota\nnet-1g-24m\t7\t30\t1\n", 0, "").contains("nachodzą na siebie: 1–24 i od 7")
+    assert result("${PRICES}zastąp\nKod oferty\tOd miesiąca\tDo miesiąca\tKwota\nnet-1g-24m\t7\t6\t1\n", 0, "").contains("przed początkiem")
+}
+
+test "table: dates" {
+    let at = "${OFFERS}zmień\nKod oferty\tWidoczna od\nnet-1g-24m\t"
+    assert result("${at}15.01.2027 08:00\n", 0, "/1/visibleFrom") == "\"2027-01-15T08:00:00+01:00\""
+    assert result("${at}15.07.2027 08:00\n", 0, "/1/visibleFrom") == "\"2027-07-15T08:00:00+02:00\""
+    assert impex.schema.polish_time("28.03.2027 01:59") == .Some("2027-03-28T01:59:00+01:00".clone())
+    assert impex.schema.polish_time("28.03.2027 03:00") == .Some("2027-03-28T03:00:00+02:00".clone())
+    assert impex.schema.polish_time("31.10.2027 04:00") == .Some("2027-10-31T04:00:00+01:00".clone())
+    assert impex.schema.polish_time("29.02.2027 08:00").is_none() && impex.schema.polish_time("29.02.2028 08:00").is_some()
+    assert impex.schema.is_date_time("2027-01-15T08:00:00.5Z") && !impex.schema.is_date_time("2027-13-15T08:00:00Z") && !impex.schema.is_date_time("32.13.2027")
+}
+
+test "table: text copied from a spreadsheet" {
+    let c = cells_of("a\t\"b\nc\"\t\"d \"\"e\"\"\"\r\nf\t\tg")
+    assert c.len() == 2 && c[0][1] == "b\nc" && c[0][2] == "d \"e\"" && c[1][1] == "" && c[1][2] == "g"
+}
+
+test "table: a plan made for older content cannot be saved" {
+    let old = pasted("${OFFERS}zmień\nKod oferty\tNazwa\nnet-1g-24m\tX\n")
+    let r = answer_tables(TableRequest { sets: old.sets.clone(), schema: js(OFFER), dictionary: KEYS.clone(), change: js("{}"), revision: old.revision.clone() })
+    assert first_problem(r) == "-1.-1.-1 treść zmieniła się od sprawdzenia; sprawdź zmianę jeszcze raz"
+}
+
+/// Prices of one offer as `from:amount`, sorted, from a set.
+priv fn prices_of(offers: std.json.Value, id: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in listed(offers) {
+        if word_of(o, "id") == id { for p in listed(o.get_view("prices") ?? std.json.Value.Null) { out.push("${word_of(p, "fromMonth")}:${word_of(p, "amount")}") } }
+    }
+    out.sort()
+    out
+}
+
+// The oracle is a plain list of `from:amount` pairs, edited the obvious way.
+test "law: price tables do to an offer what the mode says" {
+    verify.property(seed: 11, trials: 1000) { mut t =>
+        let have: Vec<u64> = [1]
+        for m in 2..7u64 { if t.bool() { have.push(m) } }
+        let prices = ""
+        for m in have { if prices != "" { prices.push(",") }; prices.push("{\"fromMonth\":$m,\"toMonth\":$m,\"amount\":\"$m\"}") }
+        let sets: Vec<OfferSet> = []
+        sets.push(OfferSet { name: "S", offers: js("[{\"id\":\"o\",\"prices\":[$prices]},{\"id\":\"p\",\"prices\":[$prices]}]") })
+        let mode = t.pick(4)
+        let named: Vec<u64> = []
+        for m in 1..9u64 { if t.pick(3) == 0 { named.push(m) } }
+        if named.len() == 0 { named.push(1) }
+        let text = "S\tOferty › Ceny\t${match mode { 0 => "zmień", 1 => "dodaj lub zmień", 2 => "zastąp", _ => "usuń" }}\nKod oferty\tOd miesiąca\tDo miesiąca\tKwota\n"
+        for m in named { text.push("o\t$m\t$m\t9$m\n") }
+        let want: Vec<str> = []
+        let legal = true
+        for m in have {
+            let hit = named.contains(m)
+            if hit && mode != 3 { want.push("$m:9$m") }
+            if !hit && mode != 2 { want.push("$m:$m") }
+        }
+        for m in named { if !have.contains(m) { if mode == 0 || mode == 3 { legal = false } else { want.push("$m:9$m") } } }
+        want.sort()
+        if want.len() == 0 { legal = false }
+        let r = weigh(sets, from_paste(text))
+        if r.ok != legal { false } else if !legal { true } else {
+            let whole = try { patched(sets[0].offers, r.patches[0])? } catch { Broken { .. } => std.json.Value.Null }
+            prices_of(r.sets[0].offers, "o") == want
+                && r.sets[0].offers.at_view(1) == sets[0].offers.at_view(1)
+                && sorted(whole) == sorted(r.sets[0].offers)
+        }
+    }
+}

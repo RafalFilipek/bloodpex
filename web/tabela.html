@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8"><title>Zmiana ofert w tabeli</title>
+<meta name="claude:search" content="Masowa zmiana ofert w tabelach podobnych do Excela: wybierasz zestaw, listę i tryb, wklejasz wiersze z kodami ofert i cenami, a strona od razu pokazuje plan było i będzie oraz błędy w komórkach. Zmianę można zastosować i cofnąć w całości. Biało-kobaltowe narzędzie redakcyjne, alternatywa dla ImpEx.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0d14,#eef1fb);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#c9d3f5,#2b3558);--co:#1240e0;--link:light-dark(#1240e0,#9db4ff);--soft:light-dark(#4a5270,#a9b2d0);--new:light-dark(#ffe45c,#5c4d00);--bad:light-dark(#b3122a,#ff9aa8);--badbg:light-dark(#ffd9de,#4a1520)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}h2{font-size:28px}p{margin:0}
+.band{padding:24px max(4vw,16px)}.in{max-width:1240px;margin:auto}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.sp{justify-content:space-between}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;min-height:44px;padding:0 12px}button{font-weight:500;cursor:pointer}button:hover{border-color:var(--link)}button:disabled{opacity:.5;cursor:default}
+button.go{background:var(--co);border-color:var(--co);color:#fff}button.txt{border-color:transparent;background:none;color:var(--link);padding:0 8px}:focus-visible{outline:3px solid var(--link);outline-offset:1px}
+.scroll{overflow-x:auto}small,.soft{color:var(--soft);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+header{background:var(--co);color:#fff}header .in{display:flex;flex-wrap:wrap;gap:12px 40px;align-items:end;justify-content:space-between}header h1{font-size:clamp(32px,4.4vw,44px)}header p{max-width:58ch}
+#name{flex:1 1 300px;max-width:520px;font-weight:600}#paste{width:100%;min-height:150px;padding:12px;margin-top:10px;font-size:16px}
+.tb{border:1px solid var(--line);margin-top:20px;border-radius:4px}.tb>.row{background:var(--zone);padding:10px;border-bottom:1px solid var(--line)}.tb select{font-weight:500}
+.tb table{border-collapse:collapse;width:100%}.tb th,.tb td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:0;min-width:132px}.tb th:first-child,.tb td:first-child{min-width:44px;width:44px;text-align:center;color:var(--soft);font-size:14px;font-weight:400}
+.tb th select,.tb td input{width:100%;border:0;border-radius:0;background:transparent}.tb th select{font-weight:600}.tb td input::placeholder{color:var(--soft);opacity:.55}
+.tb .bad{background:var(--badbg)}.tb .hit{background:var(--new)}.tb td.id input{font-weight:600}.tb ul{list-style:none;margin:0;padding:0}.tb li button{border:0;border-bottom:1px solid var(--line);border-radius:0;width:100%;text-align:left;color:var(--bad);background:none;padding:8px 12px;font-weight:500}
+</style>
+<header class="band"><div class="in"><h1>Zmiana ofert w tabeli</h1><p>Wpisz kody i tylko te wartości, które mają się zmienić. Puste pole zostawia wszystko jak jest. Dane są przykładowe.</p></div></header>
+<main class="band"><div class="in">
+<div class="row sp"><input id="name" aria-label="Nazwa zmiany lub numer zgłoszenia" placeholder="Nazwa zmiany lub numer zgłoszenia"><div class="row"><button id="openp" aria-expanded="false" aria-controls="pastebox">Wklej z Excela</button><button id="sample">Przykład</button><button id="empty">Wyczyść wszystko</button></div></div>
+<div id="pastebox" hidden><textarea id="paste" aria-label="Komórki skopiowane z Excela" placeholder="Wklej tu całą zmianę skopiowaną z Excela. Każda tabela zaczyna się wierszem: zestaw, lista, tryb. Tabele oddziela pusty wiersz."></textarea></div>
+<div id="tables"></div>
+<div class="row" style="margin-top:16px"><button id="add">Dodaj pustą tabelę</button><span class="soft">albo zacznij od obecnych danych:</span><select id="fset" aria-label="Zestaw"></select><select id="flist" aria-label="Lista"></select><button id="load">Wczytaj do tabeli</button></div>
+<p class="soft" style="margin-top:10px">Żeby usunąć wartość, wpisz <b>(wyczyść)</b>. Kilka komórek z Excela możesz wkleić od razu w dowolne pole.</p>
+</div></main>
+
+<style>
+.plan{background:var(--zone)}.plan table{border-collapse:collapse;width:100%;margin-top:14px;background:var(--bg)}.plan th,.plan td{text-align:left;vertical-align:top;padding:9px 12px;border:1px solid var(--line);overflow-wrap:anywhere}.plan thead th{font-size:14px;color:var(--soft);font-weight:500}
+.plan tr[data-c]{cursor:pointer}.plan tr[data-c]:hover td{background:var(--zone)}.plan s{color:var(--soft)}.plan b.n{background:var(--new);padding:1px 5px;border-radius:2px;font-weight:600}.plan .gone{color:var(--bad);font-weight:600}.plan .add{color:var(--link);font-weight:600}
+#sum{font-weight:500;margin-top:6px}#sum.bad{color:var(--bad)}#hist{list-style:none;padding:0;margin:10px 0 0}#hist li{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0}
+details pre{background:var(--bg);border:1px solid var(--line);padding:14px;font-size:14px;max-height:360px;overflow:auto;white-space:pre-wrap}summary{cursor:pointer;padding:12px 0;font-weight:600}
+@media(max-width:640px){.plan thead{display:none}.plan tr{display:grid;padding:8px 0}.plan td{border:0;padding:2px 12px}.plan tr{border-bottom:1px solid var(--line)}}
+</style>
+<section class="band plan"><div class="in"><div class="row sp"><h2>Co się zmieni</h2><div class="row"><button id="ai">Kopiuj opis dla AI</button><button id="save" class="go">Zastosuj</button></div></div>
+<p id="sum" role="status">Uruchamiam silnik…</p><div id="plan"></div>
+<div id="histbox" hidden><h2 style="margin-top:28px">Zastosowane zmiany</h2><ul id="hist"></ul></div>
+<details><summary>Ta sama zmiana jako JSON</summary><pre id="json"></pre></details></div></section>
+
+<script src="engine.js"></script>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`),T=window.IMPEX.tables,M=T.model;
+const MODES=['zmień','dodaj lub zmień','zastąp','usuń'],CLEAR='(wyczyść)';
+const HINT={'zmień':'Zmienia tylko istniejące wiersze.','dodaj lub zmień':'Zmienia istniejące, a brakujące dodaje.','zastąp':'Zostaną dokładnie te wiersze, reszta zniknie.','usuń':'Usuwa wskazane wiersze.'};
+let st={name:'',tables:[],sets:T.sets,hist:[]},reply=null,eng=null,timer=0;
+const enc=new TextEncoder,dec=new TextDecoder,same=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase();
+async function boot(){const b=Uint8Array.from(atob(window.IMPEX.wasm),c=>c.charCodeAt(0));eng=(await WebAssembly.instantiate(b)).instance.exports;eng.__wasm_call_ctors?.()}
+function call(q){const b=enc.encode(JSON.stringify(q)),p=eng.blood_alloc(b.length,16)>>>0;let cap=1<<20;for(;;){const o=eng.blood_alloc(cap,16)>>>0;new Uint8Array(eng.memory.buffer).set(b,p);const n=eng.impex_table(p,b.length,o,cap)>>>0,s=n<=cap?dec.decode(new Uint8Array(eng.memory.buffer,o,n)):null;eng.blood_free(o,cap);if(s!==null){eng.blood_free(p,b.length);return JSON.parse(s)}cap=n}}
+const model=l=>M.lists.find(m=>same(m.label,l)),labels=m=>m?[...(m.parent?[m.parent]:[]),m.key.label,...m.columns.map(c=>c.label)]:[];
+const mode=s=>({update:'zmień',upsert:'dodaj lub zmień',replace:'zastąp',remove:'usuń'})[s]||s;
+// Cells are kept as typed text; '' means "no change".
+const change=()=>({name:st.name,tables:st.tables.map(t=>({in:t.in,list:t.list,mode:t.mode,rows:t.rows.map((r,i)=>r.map(c=>i===0?c:c===''?null:same(c,CLEAR)?'':c))}))});
+const fromJson=c=>({name:c.name||'',tables:(c.tables||[]).map(t=>{const w=Math.max(...t.rows.map(r=>r.length),1);return{in:String(t.in||'').replace(/^Zestaw ofert:\s*/,''),list:t.list||'',mode:mode(t.mode||''),rows:t.rows.map((r,i)=>Array.from({length:w},(_,k)=>i===0?String(r[k]??'').replace(/\s*\[(klucz|rodzic)\]/,''):r[k]==null?'':r[k]===''?CLEAR:String(r[k])))}})});
+
+const opt=(all,v)=>[...new Set([...all,...(all.some(a=>same(a,v))?[]:[v])])].map(a=>`<option value="${esc(a)}"${same(a,v)?' selected':''}>${esc(a||'(wybierz)')}</option>`).join('');
+function grids(){$('tables').innerHTML=st.tables.map((t,i)=>{const m=model(t.list),ls=labels(m),keys=m?[m.parent,m.key.label]:[];
+ return `<section class="tb" data-t="${i}" aria-label="Tabela ${i+1}"><div class="row"><select data-p="in" id="in-${i}" aria-label="Zestaw">${opt(st.sets.map(s=>s.name),t.in)}</select><select data-p="list" id="list-${i}" aria-label="Lista">${opt(M.lists.map(l=>l.label),t.list)}</select><select data-p="mode" id="mode-${i}" aria-label="Tryb">${opt(MODES,t.mode)}</select><small>${HINT[t.mode]||''}</small></div>
+ <div class="scroll"><table><thead><tr><th>1</th>${t.rows[0].map((h,c)=>`<th data-r="0" data-c="${c}"><select id="h-${i}-${c}" data-h="${c}" aria-label="Kolumna ${c+1}">${opt(['',...ls],h)}</select></th>`).join('')}</tr></thead><tbody>${t.rows.slice(1).map((r,k)=>`<tr><td>${k+2}</td>${r.map((v,c)=>`<td data-r="${k+1}" data-c="${c}"${keys.some(x=>x&&same(x,t.rows[0][c]))?' class="id"':''}><input id="c-${i}-${k+1}-${c}" value="${esc(v)}" aria-label="${esc(t.rows[0][c])}, wiersz ${k+2}" placeholder="${keys.some(x=>x&&same(x,t.rows[0][c]))?'':'bez zmian'}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+ <ul class="errs"></ul><div class="row" style="border:0;border-top:1px solid var(--line)"><button class="txt" data-a="row">Dodaj wiersz</button><button class="txt" data-a="col">Dodaj kolumnę</button><button class="txt" data-a="copy">Kopiuj do Excela</button><button class="txt" data-a="del">Usuń tabelę</button></div></section>`}).join('');marks()}
+const L=c=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[c]||`kol. ${c+1} `;
+function marks(){document.querySelectorAll('.tb').forEach((s,i)=>{const ps=(reply?.problems||[]).filter(p=>p.table===i);s.querySelectorAll('.bad').forEach(e=>{e.classList.remove('bad');e.firstElementChild.removeAttribute('aria-invalid')});
+ for(const p of ps){const e=s.querySelector(`[data-r="${p.row}"][data-c="${p.col}"]`);if(e){e.classList.add('bad');e.firstElementChild.setAttribute('aria-invalid','true')}}
+ s.querySelector('.errs').innerHTML=ps.map(p=>`<li><button data-go="${p.row},${p.col}">${p.row<0?'':L(p.col)+(p.row+1)+': '}${esc(p.msg)}</button></li>`).join('')})}
+const pl=(n,a,b,c)=>n===1?`${n} ${a}`:n%10>1&&n%10<5&&(n%100<12||n%100>14)?`${n} ${b}`:`${n} ${c}`;
+// Fields of a new row or offer read as one line of the plan.
+function short(plan){const out=[];let on=null;for(const p of plan){if(p.kind==='change'&&on&&on.set===p.set&&on.id===p.id&&on.list===p.list&&on.key===p.key){on.parts.push(`${p.field}: ${p.new}`);continue}const q={...p,parts:[]};on=p.kind==='add'?q:null;out.push(q)}return out}
+function result(){const s=$('sum'),r=reply;if(!r){s.textContent='Uruchamiam silnik…';return}const ps=r.problems;s.className=ps.length?'bad':'';
+ const offers=new Set(r.plan.map(p=>p.set+'\u0001'+p.id)),rows=short(r.plan),nr=rows.filter(p=>p.kind==='add'&&p.key),nw=r.plan.filter(p=>p.kind==='add'&&!p.key),rm=r.plan.filter(p=>p.kind==='remove'&&!p.key&&!p.old);
+ s.textContent=ps.length?`${pl(ps.length,'błąd','błędy','błędów')} do poprawienia. Nic nie zostanie zapisane.${ps.filter(p=>p.table<0).map(p=>' '+p.msg).join('')}`:!r.plan.length?'Nic się nie zmieni.':`${pl(offers.size,'oferta','oferty','ofert')}: ${[nw.length?pl(nw.length,'nowa','nowe','nowych'):'',rm.length?pl(rm.length,'usunięta','usunięte','usuniętych'):'',(n=>n?pl(n,'zmienione pole','zmienione pola','zmienionych pól'):'')(rows.filter(p=>p.kind==='change').length),nr.length?pl(nr.length,'nowy wiersz','nowe wiersze','nowych wierszy'):'',(n=>n?pl(n,'usunięty wiersz','usunięte wiersze','usuniętych wierszy'):'')(rows.filter(p=>p.kind==='remove'&&(p.key||p.old)).length)].filter(Boolean).join(', ')}.`;
+ let last='';$('plan').innerHTML=!r.plan.length?'':`<table><thead><tr><th>Oferta</th><th>Pole</th><th>Było</th><th>Będzie</th></tr></thead><tbody>${rows.map(p=>{const k=p.set+p.id,h=k===last?'':`<b>${esc(p.id)}</b><br><small>${esc(p.set)}</small>`;last=k;const m=model(p.list),place=p.key?`${esc(m.key.label)} ${esc(p.key)}`:'';
+  const act=p.table>=0?` data-c="${p.table},${p.row},${p.col}"`:'';
+  if(p.kind==='add')return `<tr${act}><td>${h}</td><td>${place||'cała oferta'}</td><td></td><td><span class="add">${p.key?'nowy wiersz':'nowa oferta'}</span>${p.parts.length?`<br>${esc(p.parts.join(', '))}`:''}</td></tr>`;
+  if(p.kind==='remove')return `<tr${act}><td>${h}</td><td>${place||(p.old?'wiersz bez klucza':'cała oferta')}</td><td><s>${esc(p.old||'')}</s></td><td class="gone">zniknie</td></tr>`;
+  return `<tr${act}><td>${h}</td><td>${place?place+', ':''}${esc(p.field)}</td><td>${p.old==null?'<span class="soft">puste</span>':`<s>${esc(p.old)}</s>`}</td><td>${p.new==null?'<span class="gone">puste</span>':`<b class="n">${esc(p.new)}</b>`}</td></tr>`}).join('')}</tbody></table>`;
+ $('save').disabled=!r.ok||!r.plan.length;$('json').textContent=JSON.stringify(change(),null,2);
+ $('histbox').hidden=!st.hist.length;$('hist').innerHTML=st.hist.map((h,i)=>`<li><span><b>${esc(h.name||'Bez nazwy')}</b> <small>${esc(h.at)}, ${pl(h.n,'pozycja','pozycje','pozycji')}</small></span>${i===0?'<button id="undo">Cofnij całą zmianę</button>':''}</li>`).join('')}
+async function run(){if(!eng)return;try{reply=call({sets:st.sets,schema:T.schema,model:M,dictionary:T.dictionary,change:change()})}catch(e){reply={ok:false,problems:[{table:-1,row:-1,col:-1,msg:'Silnik zatrzymał się na tej zmianie. Cofnij ostatnią edycję.'}],plan:[]};await boot()}marks();result();keep()}
+const soon=()=>{clearTimeout(timer);timer=setTimeout(run,150)};
+const keep=()=>{try{localStorage.setItem('impex-tabela',JSON.stringify({name:st.name,tables:st.tables}))}catch{}};
+function put(c){const f=fromJson(c);st.name=f.name;st.tables=f.tables;$('name').value=st.name;grids();run()}
+function goto(t,r,c){document.querySelectorAll('.hit').forEach(e=>e.classList.remove('hit'));const s=document.querySelector(`.tb[data-t="${t}"]`),e=r<0?s:s?.querySelector(`[data-r="${r}"][data-c="${c}"]`);if(!e)return;if(r>=0){e.classList.add('hit');e.firstElementChild.focus()}e.scrollIntoView({block:'center'})}
+
+// Current data as a table, in the columns the form shows.
+function peek(o,path){let v=o,last='';for(const m of path.matchAll(/([^.[\]]+)|\[([^\]]*)\]/g)){if(v==null)return null;if(m[1]!=null&&m[2]==null){last=m[1];v=v[m[1]]}else{const k=m[2].replace(/^[+?]/,''),f=(new RegExp('^key '+last+': (.+)$','m').exec(T.dictionary)||[])[1]||'id';v=v.find?.(x=>x[f]===k)}}return v}
+const show=v=>v==null?'':v===true?'tak':v===false?'nie':typeof v==='object'?'':String(v);
+function current(set,label){const s=st.sets.find(x=>x.name===set),m=model(label),rows=[];
+ for(const o of s.offers)if(!m.list)rows.push([o.id,...m.columns.map(c=>show(peek(o,c.path)))]);else for(const e of o[m.list]||[])rows.push([o.id,show(e[m.key.path]),...m.columns.map(c=>show(peek(e,c.path)))]);
+ const head=labels(m),used=head.map((_,i)=>i<(m.list?2:1)||rows.some(r=>r[i]!==''));return{in:set,list:label,mode:'zmień',rows:[head,...rows].map(r=>r.filter((_,i)=>used[i]))}}
+const tsv=t=>[[t.in,t.list,t.mode],...t.rows].map(r=>r.map(c=>/[\t\n"]/.test(c)?`"${c.replace(/"/g,'""')}"`:c).join('\t')).join('\n');
+function forAi(){const sch=T.schema,types=p=>{let s=sch;for(const k of p.replace(/\[[^\]]*\]/g,'.0').split('.')){while(s?.$ref)s=sch.$defs[s.$ref.split('/').pop()];s=/^\d+$/.test(k)?s?.items:s?.properties?.[k]}while(s?.$ref)s=sch.$defs[s.$ref.split('/').pop()];return s||{}};
+ const say=c=>{const s=types(c.full),t=[].concat(s.type||[]).filter(x=>x!=='null');return `- ${c.label}: ${c.kind==='kwota'?'kwota, np. "59,99"':s.enum?'jedna z wartości: '+s.enum.filter(Boolean).join(', '):s.format==='date-time'?'data z godziną, np. "15.01.2027 08:00"':t[0]==='boolean'?'"tak" albo "nie"':t[0]==='integer'?'liczba całkowita':'tekst'}`};
+ return `Przygotuj masową zmianę ofert. Odpowiedz samym JSON-em:\n{"name": "nazwa zmiany", "tables": [{"in": "zestaw", "list": "lista", "mode": "update | upsert | replace | remove", "rows": [["nagłówki"], ["wartości"]]}]}\n\nZasady:\n- update zmienia istniejące wiersze, upsert także dodaje, replace zostawia tylko podane, remove usuwa.\n- null zostawia pole bez zmian, "" je czyści.\n- Nowa oferta potrzebuje też wierszy w tabeli „Oferty › Ceny”. Okresy cen nie mogą na siebie nachodzić.\n- Używaj tylko podanych nazw i kodów. Nie używaj HTML.\n\n`+M.lists.map(m=>`Lista „${m.label}”${m.parent?`, wiersz wskazują: „${m.parent}” i „${m.key.label}”`:`, wiersz wskazuje „${m.key.label}”`}. Kolumny:\n${m.columns.map(c=>say({...c,full:(m.list?m.list+'[0].':'')+c.path})).join('\n')}`).join('\n\n')+'\n\nObecne dane:\n\n'+st.sets.flatMap(s=>M.lists.map(m=>current(s.name,m.label)).filter(t=>t.rows.length>1).map(tsv)).join('\n\n')}
+async function copy(b,text){const was=b.textContent;try{await navigator.clipboard.writeText(text);b.textContent='Skopiowano'}catch{b.textContent='Kopiowanie zablokowane'}setTimeout(()=>b.textContent=was,1600)}
+
+$('tables').addEventListener('input',e=>{const s=e.target.closest('.tb'),t=st.tables[s.dataset.t],d=e.target.closest('td');if(d){t.rows[d.dataset.r][d.dataset.c]=e.target.value;soon()}});
+$('tables').addEventListener('change',e=>{const s=e.target.closest('.tb'),t=st.tables[s.dataset.t];if(e.target.dataset.p){t[e.target.dataset.p]=e.target.value;if(e.target.dataset.p==='list'&&t.rows.length<=2&&t.rows.slice(1).every(r=>r.every(c=>!c)))t.rows=[labels(model(t.list)).slice(0,4),labels(model(t.list)).slice(0,4).map(()=>'')];grids();run()}else if(e.target.dataset.h!=null){t.rows[0][e.target.dataset.h]=e.target.value;grids();run()}});
+$('tables').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.closest('.tb').dataset.t,t=st.tables[i];if(b.dataset.go){goto(i,...b.dataset.go.split(',').map(Number));return}
+ if(b.dataset.a==='copy'){copy(b,tsv(t));return}if(b.dataset.a==='row')t.rows.push(t.rows[0].map(()=>''));if(b.dataset.a==='col')t.rows.forEach(r=>r.push(''));if(b.dataset.a==='del')st.tables.splice(i,1);grids();run()});
+$('tables').addEventListener('paste',e=>{const d=e.target.closest('td'),x=e.clipboardData.getData('text');if(!d||!/[\t\n]/.test(x.trim()))return;e.preventDefault();const t=st.tables[d.closest('.tb').dataset.t],r0=+d.dataset.r,c0=+d.dataset.c;
+ x.replace(/\r/g,'').replace(/\n$/,'').split('\n').forEach((l,i)=>l.split('\t').forEach((v,k)=>{while(t.rows.length<=r0+i)t.rows.push(t.rows[0].map(()=>''));while(t.rows[0].length<=c0+k)t.rows.forEach(r=>r.push(''));t.rows[r0+i][c0+k]=v.trim()}));grids();run()});
+$('tables').addEventListener('keydown',e=>{const d=e.target.closest('td');if(!d||!['Enter','ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();const s=d.closest('.tb'),t=st.tables[s.dataset.t];let r=+d.dataset.r+(e.key==='ArrowUp'?-1:1);if(r<1)return;if(r>=t.rows.length){if(e.key!=='Enter')return;t.rows.push(t.rows[0].map(()=>''));grids();run()}$(`c-${s.dataset.t}-${r}-${d.dataset.c}`)?.focus()});
+$('plan').onclick=e=>{const r=e.target.closest('tr[data-c]');if(r)goto(...r.dataset.c.split(',').map(Number))};
+$('name').oninput=()=>{st.name=$('name').value;soon()};
+$('openp').onclick=()=>{const b=$('pastebox');b.hidden=!b.hidden;$('openp').setAttribute('aria-expanded',!b.hidden);if(!b.hidden)$('paste').focus()};
+$('paste').oninput=()=>{const v=$('paste').value;if(!v.trim()||!eng)return;let c;try{c=JSON.parse(v)}catch{c=call({paste:v}).change}if(c?.tables?.length){put(c);$('paste').value='';$('pastebox').hidden=true;$('openp').setAttribute('aria-expanded','false')}};
+$('sample').onclick=()=>put(call({paste:T.sample}).change);
+$('empty').onclick=()=>{put({name:'',tables:[]})};
+$('add').onclick=()=>{const m=M.lists[1],h=labels(m).slice(0,4);st.tables.push({in:$('fset').value,list:m.label,mode:'zmień',rows:[h,h.map(()=>'')]});grids();run()};
+$('load').onclick=()=>{st.tables.push(current($('fset').value,$('flist').value));grids();run()};
+$('ai').onclick=()=>copy($('ai'),forAi());
+$('save').onclick=()=>{const r=call({sets:st.sets,schema:T.schema,model:M,dictionary:T.dictionary,change:change(),revision:reply.revision});if(!r.ok){reply=r;marks();result();return}
+ st.hist.unshift({name:st.name,at:new Date().toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'}),n:r.plan.length,before:st.sets});st.sets=r.sets;run()};
+$('hist').onclick=e=>{if(e.target.id==='undo'){st.sets=st.hist.shift().before;run()}};
+$('fset').innerHTML=st.sets.map(s=>`<option>${esc(s.name)}</option>`).join('');$('flist').innerHTML=M.lists.map(l=>`<option>${esc(l.label)}</option>`).join('');$('flist').selectedIndex=1;
+const go=async d=>{let had=!!d?.st;if(had)st=d.st;else try{const k=JSON.parse(localStorage.getItem('impex-tabela'));if(k?.tables?.length){st.name=k.name;st.tables=k.tables;had=true}}catch{}
+ $('name').value=st.name;grids();result();try{await boot();had?run():$('sample').click()}catch(e){reply={ok:false,problems:[{table:-1,row:-1,col:-1,msg:'Ta przeglądarka nie uruchomiła silnika: '+e.message}],plan:[]};result()}};
+window.claude?.hot?.snapshot(()=>({st}));window.claude?.hot?.ready?window.claude.hot.ready(go):go(window.claude?.hot?.data??{});
+}</script></body></html>

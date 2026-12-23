@@ -43,6 +43,64 @@ pub fn impex_run(input: [u8], mut out: [u8]) -> u32 {
     text.len().to_u32()
 }
 
+/// What the table page sends. With `paste` set, it only turns copied cells into tables.
+@derive(std.Json)
+pub struct TableRequest {
+    pub sets: Vec<OfferSet> = [],
+    pub schema: std.json.Value = std.json.Value.Null,
+    pub model: Model = Model { lists: [] },
+    pub dictionary: str = "",
+    pub change: std.json.Value = std.json.Value.Null,
+    pub paste: str = "",
+    /// The `revision` a plan was made for; a save made with it refuses once the content has moved on.
+    pub revision: str = "",
+}
+
+@derive(std.Json)
+pub struct TableReply {
+    pub ok: bool,
+    pub problems: Vec<Problem> = [],
+    pub plan: Vec<Step> = [],
+    pub sets: Vec<OfferSet> = [],
+    pub patches: Vec<std.json.Value> = [],
+    pub revision: str = "",
+    pub change: std.json.Value = std.json.Value.Null,
+}
+
+priv fn trouble(msg: str) -> TableReply {
+    let p: Vec<Problem> = []
+    p.push(Problem { table: -1, row: -1, col: -1, msg: msg.clone() })
+    TableReply { ok: false, problems: move p }
+}
+
+/// A fingerprint of the content a plan was made for.
+priv fn revision(sets: Vec<OfferSet>) -> str {
+    let h: u64 = 0xcbf29ce484222325
+    let text = std.json.encode(sets)
+    for i in 0..text.len() { h = std.u64.wrapping_mul(h ^ text.byte(i).to_u64(), 0x100000001b3) }
+    "$h"
+}
+
+/// Tables in, plan out: the table page's one call.
+pub fn answer_tables(r: TableRequest) -> TableReply {
+    if r.paste != "" { return TableReply { ok: true, change: from_paste(r.paste) } }
+    let now = revision(r.sets)
+    if r.revision != "" && r.revision != now { return trouble("treść zmieniła się od sprawdzenia; sprawdź zmianę jeszcze raz") }
+    let words = Script.new()
+    try { parse(r.dictionary, mut words)? } catch { Refused { no, msg } => return trouble("słownik, linia $no: $msg") }
+    let v = judge(r.sets, r.schema, r.model, words, r.change)
+    TableReply { ok: v.problems.len() == 0, problems: move v.problems, plan: move v.plan, sets: move v.sets, patches: move v.patches, revision: move now }
+}
+
+/// Browser entry for tables; the buffer contract is the one of `impex_run`.
+@export("impex_table")
+pub fn impex_table(input: [u8], mut out: [u8]) -> u32 {
+    let reply = try { answer_tables(std.json.decode_bytes<TableRequest>(input)?) } catch { std.json.Bad { .. } => trouble("niepoprawne zapytanie") }
+    let text = std.json.encode(reply)
+    if text.len() <= out.len() { for i in 0..text.len() { out[i] = text.byte(i) } }
+    text.len().to_u32()
+}
+
 priv fn side(v: Option<std.json.Value>) -> str { if v is .Some(x) { x.encode() } else { "(brak)" } }
 
 priv fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Refused } {

@@ -170,6 +170,12 @@ priv fn Parser.path(mut p: Parser) -> Path fails { Refused } {
     Path { near, segs: move segs, text: p.cut(from) }
 }
 
+/// Parses a path on its own, as the table model writes them.
+pub fn path_of(text: str) -> Vec<Seg> fails { Refused } {
+    let p = Parser { src: text.clone(), at: 0, no: 0 }
+    p.path()?.segs
+}
+
 priv fn empty_path() -> Path { Path { near: false, segs: [], text: "" } }
 
 /// `.path` after a reference, when there is one.

@@ -1,0 +1,5 @@
+key attributes: attributeName
+key descriptions: title
+key actions: text
+
+one default: attributes

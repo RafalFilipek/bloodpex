@@ -1,0 +1,102 @@
+{
+  "lists": [
+    {
+      "label": "Oferty",
+      "key": {
+        "label": "Kod oferty",
+        "path": "id"
+      },
+      "columns": [
+        {
+          "label": "Nazwa",
+          "path": "name"
+        },
+        {
+          "label": "Wyróżnienie",
+          "path": "heroText"
+        },
+        {
+          "label": "Umowa (mies.)",
+          "path": "attributes[+umowa].value.stringValue",
+          "also": [
+            {
+              "path": "attributes[+umowa].value.type",
+              "value": "STRING_ATTR"
+            }
+          ]
+        },
+        {
+          "label": "Telewizja",
+          "path": "attributes[+tv].value.booleanValue",
+          "also": [
+            {
+              "path": "attributes[+tv].value.type",
+              "value": "BOOLEAN_ATTR"
+            }
+          ]
+        },
+        {
+          "label": "Wybrana na start",
+          "path": "default"
+        },
+        {
+          "label": "Widoczna od",
+          "path": "visibleFrom"
+        },
+        {
+          "label": "Widoczna do",
+          "path": "visibleTo"
+        },
+        {
+          "label": "Dni widoczności",
+          "path": "visibleDays"
+        }
+      ]
+    },
+    {
+      "label": "Oferty › Ceny",
+      "list": "prices",
+      "parent": "Kod oferty",
+      "key": {
+        "label": "Od miesiąca",
+        "path": "fromMonth"
+      },
+      "from": "fromMonth",
+      "to": "toMonth",
+      "columns": [
+        {
+          "label": "Do miesiąca",
+          "path": "toMonth"
+        },
+        {
+          "label": "Kwota",
+          "path": "amount",
+          "kind": "kwota"
+        },
+        {
+          "label": "Jednostka",
+          "path": "suffix"
+        },
+        {
+          "label": "Dopisek",
+          "path": "notice"
+        }
+      ]
+    },
+    {
+      "label": "Oferty › Naklejki",
+      "list": "stickers",
+      "parent": "Kod oferty",
+      "key": {
+        "label": "Tekst",
+        "path": "text"
+      },
+      "columns": [
+        {
+          "label": "Ikona",
+          "path": "icon"
+        }
+      ]
+    }
+  ]
+}

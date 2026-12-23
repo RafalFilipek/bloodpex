@@ -1,0 +1,635 @@
+namespace impex
+
+// Tables are the editor's way in: a change is a list of tables, each one mode over one kind of list.
+// They compile to the same blocks a script does, so both ways share every check and the plan.
+
+/// Writes `value` too when its column is filled, for fields a form sets behind the scenes.
+@derive(std.Json)
+pub struct Also { pub path: str, pub value: str }
+
+/// A column by the name the form shows. `kind: "kwota"` marks an amount.
+@derive(std.Json)
+pub struct Column { pub label: str, pub path: str, pub kind: str = "", pub also: Vec<Also> = [] }
+
+/// A list that may be changed: the offers themselves (`list: ""`) or a list inside each offer.
+/// `from`/`to` name the fields of a period that must not overlap within one parent.
+@derive(std.Json)
+pub struct ListModel {
+    pub label: str,
+    pub list: str = "",
+    pub parent: str = "",
+    pub key: Column,
+    pub columns: Vec<Column>,
+    pub from: str = "",
+    pub to: str = "",
+}
+
+/// Everything tables may change; what is not listed cannot be touched.
+@derive(std.Json)
+pub struct Model { pub lists: Vec<ListModel> }
+
+@derive(std.Json)
+pub struct OfferSet { pub name: str, pub offers: std.json.Value }
+
+/// A refusal at a cell: `table` and `row` count from 0, the header is row 0. `row` and `col` are -1
+/// when the refusal is about the table's title.
+@derive(std.Json)
+pub struct Problem { pub table: i64, pub row: i64, pub col: i64, pub msg: str }
+
+/// One line of the plan.
+@derive(std.Json)
+pub struct Step {
+    pub set: str, pub id: str, pub list: str, pub key: str, pub field: str, pub kind: str,
+    pub old: Option<str>, pub new: Option<str>, pub table: i64, pub row: i64, pub col: i64,
+}
+
+@derive(Copy, Eq)
+priv enum Mode { Update, Upsert, Replace, Remove }
+
+priv struct Sheet { set: str, list: str, mode: str, rows: Vec<Vec<std.json.Value>> }
+
+/// A cell as the one number the engine carries through as a "line".
+priv fn cell_no(t: u64, r: u64, c: u64) -> u64 { (t + 1) * 1000000000 + r * 1000 + c }
+
+/// `linia 3`, or for a table cell `komórka B4 w tabeli 2`.
+pub fn where_is(no: u64) -> str {
+    if no < 1000000000 { return "linia $no" }
+    "komórka ${letter(no % 1000)}${no % 1000000000 / 1000 + 1} w tabeli ${no / 1000000000}"
+}
+
+priv fn letter(c: u64) -> str {
+    let all = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    if c >= 26 { return "kol. ${c + 1}, wiersz " }
+    let one: view str = all[c..c + 1]
+    one.to_owned()
+}
+
+priv fn problem_at(no: u64, msg: str) -> Problem {
+    if no < 1000000000 { return Problem { table: -1, row: -1, col: -1, msg: msg.clone() } }
+    Problem { table: (no / 1000000000 - 1).to_i64(), row: (no % 1000000000 / 1000).to_i64(), col: (no % 1000).to_i64(), msg: msg.clone() }
+}
+
+/// `; czy chodziło o ...?` when something in `all` is close to `want`.
+priv fn guess(want: str, all: Vec<str>) -> str {
+    let best = ""
+    let least = want.len() / 3 + 2
+    for a in all {
+        let d = distance(std.text.lower(want), std.text.lower(a))
+        if d < least { least = d; best = a.clone() }
+    }
+    if best == "" { "" } else { "; czy chodziło o „$best”?" }
+}
+
+priv fn same(a: str, b: str) -> bool { std.text.lower(a.trim()) == std.text.lower(b.trim()) }
+
+/// A header without the marks the JSON form may carry.
+priv fn bare_label(s: str) -> str { s.replace("[klucz]", "").replace("[rodzic]", "").trim() }
+
+/// Reads the brief's JSON form: `{name, tables: [{in, list, mode, rows}]}`.
+priv fn sheets_of(change: std.json.Value) -> Vec<Sheet> {
+    let out: Vec<Sheet> = []
+    let tables = change.get_view("tables") ?? std.json.Value.Null
+    for t in listed(tables) {
+        let rows: Vec<Vec<std.json.Value>> = []
+        for r in listed(t.get_view("rows") ?? std.json.Value.Null) { rows.push(listed(r)) }
+        out.push(Sheet {
+            set: word_of(t, "in"), list: word_of(t, "list"), mode: word_of(t, "mode"), rows: move rows,
+        })
+    }
+    out
+}
+
+priv fn word_of(v: std.json.Value, key: str) -> str { plain(v.get_view(key) ?? std.json.Value.Null) }
+
+/// Splits text copied from a spreadsheet: tabs between cells, quotes around cells with line breaks.
+pub fn cells_of(text: str) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let row: Vec<str> = []
+    let cur = ""
+    let quoted = false
+    let fresh = true
+    let chars: Vec<str> = []
+    for c in text.replace("\r\n", "\n").replace("\r", "\n").chars() { let one = ""; one.push_char(c); chars.push(move one) }
+    let i: u64 = 0
+    while i < chars.len() {
+        let c = chars[i].clone()
+        i += 1
+        if quoted {
+            if c != "\"" { cur.push(c); continue }
+            if i < chars.len() && chars[i] == "\"" { cur.push("\""); i += 1 } else { quoted = false }
+            continue
+        }
+        if c == "\"" && fresh { quoted = true; fresh = false; continue }
+        if c == "\t" { row.push(cur.trim()); cur = ""; fresh = true; continue }
+        if c == "\n" { row.push(cur.trim()); cur = ""; fresh = true; out.push(row.clone()); row = []; continue }
+        fresh = false
+        cur.push(c)
+    }
+    if cur != "" || row.len() > 0 { row.push(cur.trim()); out.push(move row) }
+    out
+}
+
+/// Turns pasted cells into the JSON form. Tables are separated by an empty row and start with a
+/// title row: set, list, mode. An optional first row `Zmiana | name` names the change.
+pub fn from_paste(text: str) -> std.json.Value {
+    let tables = std.buf.new<std.json.Value>()
+    let name = ""
+    let group: Vec<Vec<str>> = []
+    let grid = cells_of(text)
+    grid.push([])
+    for r in grid {
+        let blank = true
+        for c in r { if c != "" { blank = false } }
+        if !blank {
+            if group.len() == 0 && same(r[0], "Zmiana") { name = if r.len() > 1 { r[1].clone() } else { "" }; continue }
+            group.push(r.clone())
+            continue
+        }
+        if group.len() == 0 { continue }
+        let title = group[0].clone()
+        let width: u64 = 0
+        for g in group { for k in 0..g.len() { if g[k] != "" { width = std.num.max<u64>(width, k + 1) } } }
+        let rows = std.buf.new<std.json.Value>()
+        for k in 1..group.len() {
+            let line = std.buf.new<std.json.Value>()
+            for c in 0..width {
+                let text = if c < group[k].len() { group[k][c].clone() } else { "" }
+                line.push(if text == "" { std.json.Value.Null } else if same(text, "(wyczyść)") { std.json.Value.Str("") } else { std.json.Value.Str(move text) })
+            }
+            rows.push(.List { items: move line })
+        }
+        let o = std.json.object()
+        o.push("in", std.json.Value.Str(title[0].clone()))
+        o.push("list", std.json.Value.Str(if title.len() > 1 { title[1].clone() } else { "" }))
+        o.push("mode", std.json.Value.Str(if title.len() > 2 { title[2].clone() } else { "" }))
+        o.push("rows", .List { items: move rows })
+        tables.push(o.finish())
+        group = []
+    }
+    let o = std.json.object()
+    o.push("name", std.json.Value.Str(move name))
+    o.push("tables", .List { items: move tables })
+    o.finish()
+}
+
+priv fn mode_of(s: str) -> Option<Mode> {
+    if same(s, "zmień") || same(s, "update") { return .Some(.Update) }
+    if same(s, "dodaj lub zmień") || same(s, "upsert") { return .Some(.Upsert) }
+    if same(s, "zastąp") || same(s, "replace") { return .Some(.Replace) }
+    if same(s, "usuń") || same(s, "remove") { return .Some(.Remove) }
+    .None
+}
+
+/// Path tokens for looking a column up in the schema; any list element stands as `0`.
+priv fn schema_tokens(segs: Vec<Seg>) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in segs { out.push(if s is .Key(k) { k.clone() } else { "0" }) }
+    out
+}
+
+priv fn looks_like_html(s: str) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) != '<' || i + 1 >= s.len() { continue }
+        let c = s.byte(i + 1)
+        if c == '/' || c == '!' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { return true }
+    }
+    false
+}
+
+/// An amount as offers store it: digits with a decimal comma. Spaces and `zł` are fine to type.
+priv fn amount(text: str) -> Option<str> {
+    let t = text.replace("\u{a0}", "").replace(" ", "").replace("zł", "").replace(".", ",")
+    if money(t).is_some() { .Some(move t) } else { .None }
+}
+
+/// The typed value of a cell, or why it is not one.
+priv fn typed(item: std.json.Value, col: Column, segs: Vec<Seg>, raw: std.json.Value) -> std.json.Value fails { Refused } {
+    let text = plain(raw).trim()
+    let path = schema_tokens(segs)
+    if looks_like_html(text) { fail Refused { no: 0, msg: "HTML nie jest dozwolony; pogrubienie zapisz jako **tekst**" } }
+    if col.kind == "kwota" {
+        let .Some(a) = amount(text) else { fail Refused { no: 0, msg: "„$text” to nie kwota; wpisz np. 59,99" } }
+        return std.json.Value.Str(a)
+    }
+    let words: Vec<std.json.Value> = []
+    impex.schema.words_at(item, item, path, 0, "enum", mut words)
+    let allowed: Vec<str> = []
+    for w in words { for e in listed(w) { if e.as_str() is .Some(s) { allowed.push(s) } } }
+    if allowed.len() > 0 {
+        for a in allowed { if same(a, text) { return std.json.Value.Str(a.clone()) } }
+        fail Refused { no: 0, msg: "„$text” nie jest dozwolone; możliwe: ${std.text.join(allowed, ", ")}${guess(text, allowed)}" }
+    }
+    let formats: Vec<std.json.Value> = []
+    impex.schema.words_at(item, item, path, 0, "format", mut formats)
+    for f in formats {
+        if f.as_str() == .Some("date-time") {
+            if impex.schema.is_date_time(text) { return std.json.Value.Str(text) }
+            let .Some(when) = impex.schema.polish_time(text) else {
+                fail Refused { no: 0, msg: "„$text” to nie data z godziną; wpisz np. 15.01.2027 08:00" }
+            }
+            return std.json.Value.Str(when)
+        }
+    }
+    let types: Vec<str> = []
+    impex.schema.types_at(item, item, path, 0, mut types)
+    if types.contains("string") || types.len() == 0 { return std.json.Value.Str(text) }
+    if impex.schema.is_rich(item, item, path, 0) { return rich(text) }
+    if types.contains("boolean") {
+        if same(text, "tak") || same(text, "true") || same(text, "prawda") { return std.json.Value.Bool(true) }
+        if same(text, "nie") || same(text, "false") || same(text, "fałsz") { return std.json.Value.Bool(false) }
+        fail Refused { no: 0, msg: "„$text” to nie tak ani nie" }
+    }
+    let n = std.json.Value.parse(text.replace(",", ".")) ?? std.json.Value.Null
+    if !n.is_number() || (!types.contains("number") && n.as_i64().is_none()) { fail Refused { no: 0, msg: "„$text” to nie liczba${if types.contains("number") { "" } else { " całkowita" }}" } }
+    n
+}
+
+priv fn exact(segs: Vec<Seg>, v: std.json.Value) -> Op { .Set { path: Path { near: false, segs: segs.clone(), text: "" }, to: .Exact(v.clone()) } }
+
+priv fn segs_of(path: str) -> Vec<Seg> { path_of(path) catch { Refused { .. } => [] } }
+
+/// The same path, with elements it would create skipped when missing instead.
+priv fn gently(segs: Vec<Seg>) -> Vec<Seg> {
+    let out: Vec<Seg> = []
+    for s in segs { if s is .Named { key, how } { out.push(.Named { key: key.clone(), how: if how == .Make { .May } else { how } }) } else { out.push(s.clone()) } }
+    out
+}
+
+/// Reads a column straight from an offer; list elements by the key the dictionary names.
+priv fn look(v: std.json.Value, segs: Vec<Seg>, keys: Map<str, str>) -> Option<std.json.Value> {
+    let now = v.clone()
+    let last = ""
+    for s in segs {
+        let next: Option<std.json.Value> = match s {
+            .Key(k) => { last = k.clone(); dig(now, one(k), 0) }
+            .Named { key, .. } => {
+                let hits = named(now, keys.lookup(last) ?? "id", key)
+                if hits.len() == 0 { .None } else { dig(now, one("${hits[0]}"), 0) }
+            }
+            .At { n, .. } => dig(now, one("$n"), 0),
+            _ => .None,
+        }
+        let .Some(got) = next else { return .None }
+        now = got
+    }
+    .Some(move now)
+}
+
+priv fn one(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    out.push(s.clone())
+    out
+}
+
+/// Text of a value as the plan shows it.
+priv fn shown_value(v: std.json.Value) -> str {
+    if v.is_bool() { return if v.as_bool() == .Some(true) { "tak" } else { "nie" } }
+    if v.get_view("root") is .Some(root) { let out = ""; words_in(root, mut out); return out }
+    plain(v)
+}
+
+priv fn words_in(v: std.json.Value, mut out: str) {
+    if v.get_view("text") is .Some(t) { out.push(plain(t)) }
+    for k in listed(v.get_view("children") ?? std.json.Value.Null) { words_in(k, mut out) }
+}
+
+/// The plan and the changed sets, or every problem found.
+pub struct Verdict { pub problems: Vec<Problem>, pub plan: Vec<Step>, pub sets: Vec<OfferSet>, pub patches: Vec<std.json.Value> }
+
+/// What compiling the tables gathers per set.
+priv struct Draft { problems: Vec<Problem>, blocks: Vec<Vec<Block>>, cells: Map<str, u64>, orders: Vec<Order>, coming: Set<str> }
+
+/// Codes, as `set code`, that some table of this change creates, so other tables may name them.
+priv fn newcomers(sheets: Vec<Sheet>, sets: Vec<OfferSet>, model: Model) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for s in sheets {
+        let mode = mode_of(s.mode)
+        if (mode != .Some(.Upsert) && mode != .Some(.Replace)) || s.rows.len() == 0 { continue }
+        for m in model.lists {
+            if m.list != "" || !same(m.label, s.list) { continue }
+            for c in 0..s.rows[0].len() {
+                if !same(bare_label(plain(s.rows[0][c])), m.key.label) { continue }
+                for r in 1..s.rows.len() {
+                    if c >= s.rows[r].len() { continue }
+                    for i in 0..sets.len() { if same(sets[i].name, s.set.replace("Zestaw ofert:", "")) { out.insert("$i ${plain(s.rows[r][c]).trim()}") } }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The order a `replace` table asks for one inner list.
+pub struct Order { pub set: u64, pub id: str, pub list: str, pub field: str, pub keys: Vec<str> }
+
+priv fn Draft.flag(mut d: Draft, no: u64, msg: str) { d.problems.push(problem_at(no, msg)) }
+
+priv fn title_problem(t: u64, msg: str) -> Problem { Problem { table: t.to_i64(), row: -1, col: -1, msg: msg.clone() } }
+
+priv fn ids_of(offers: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in listed(offers) { out.push(word_of(o, "id")) }
+    out
+}
+
+priv fn cell_key(set: u64, id: str, list: str, key: str, field: str) -> str { "$set\u{1}$id\u{1}$list\u{1}$key\u{1}$field" }
+
+priv fn Draft.table(mut d: Draft, t: u64, sheet: Sheet, sets: Vec<OfferSet>, model: Model, item: std.json.Value) {
+    let si = sets.len()
+    let names: Vec<str> = []
+    for i in 0..sets.len() { names.push(sets[i].name.clone()); if same(sets[i].name, sheet.set.replace("Zestaw ofert:", "")) { si = i } }
+    if si == sets.len() { d.problems.push(title_problem(t, "nie ma zestawu „${sheet.set}”${guess(sheet.set, names)}")); return }
+    let li = model.lists.len()
+    let labels: Vec<str> = []
+    for i in 0..model.lists.len() { labels.push(model.lists[i].label.clone()); if same(model.lists[i].label.replace(">", "›"), sheet.list.replace(">", "›")) { li = i } }
+    if li == model.lists.len() { d.problems.push(title_problem(t, "nie ma listy „${sheet.list}”; można zmieniać: ${std.text.join(labels, ", ")}")); return }
+    let .Some(mode) = mode_of(sheet.mode) else { d.problems.push(title_problem(t, "tryb „${sheet.mode}” nie istnieje; możliwe: zmień, dodaj lub zmień, zastąp, usuń")); return }
+    let m = model.lists[li].clone()
+    let inner = m.list != ""
+    if sheet.rows.len() == 0 { d.problems.push(title_problem(t, "tabela nie ma nagłówka")); return }
+
+    // Header: 0 = unknown, 1 = parent, 2 = key, 3 + n = column n.
+    let slots: Vec<u64> = []
+    let known: Vec<str> = []
+    if inner { known.push(m.parent.clone()) }
+    known.push(m.key.label.clone())
+    for c in m.columns { known.push(c.label.clone()) }
+    let taken: Set<str> = Set.new()
+    for c in 0..sheet.rows[0].len() {
+        let label = bare_label(plain(sheet.rows[0][c]))
+        let slot: u64 = 0
+        if inner && same(label, m.parent) { slot = 1 }
+        if same(label, m.key.label) { slot = 2 }
+        for k in 0..m.columns.len() { if same(label, m.columns[k].label) { slot = 3 + k } }
+        if slot == 0 {
+            let used = false
+            for r in sheet.rows { if c < r.len() && plain(r[c]) != "" { used = true } }
+            if used { d.flag(cell_no(t, 0, c), if label == "" { "kolumna nie ma nazwy" } else { "nie ma kolumny „$label”${guess(label, known)}; możliwe: ${std.text.join(known, ", ")}" }) }
+        } else if !taken.insert("$slot") { d.flag(cell_no(t, 0, c), "kolumna „$label” występuje dwa razy"); slot = 0 }
+        slots.push(slot)
+    }
+    if inner && !taken.contains("1") { d.problems.push(title_problem(t, "brakuje kolumny „${m.parent}”, która mówi, czyje to wiersze")) }
+    if !taken.contains("2") { d.problems.push(title_problem(t, "brakuje kolumny klucza „${m.key.label}”")) }
+    if !taken.contains("2") || (inner && !taken.contains("1")) { return }
+
+    let seen: Map<str, u64> = Map.new()
+    let owners: Vec<str> = []
+    let owned: Map<str, Vec<str>> = Map.new()
+    let first: Map<str, u64> = Map.new()
+    for r in 1..sheet.rows.len() {
+        let row = sheet.rows[r].clone()
+        let blank = true
+        for v in row { if !v.is_null() { blank = false } }
+        if blank { continue }
+        let id = ""
+        let key = ""
+        let id_no = cell_no(t, r, 0)
+        let key_no = cell_no(t, r, 0)
+        let whole = true
+        for c in 0..slots.len() {
+            let v = if c < row.len() { row[c].clone() } else { std.json.Value.Null }
+            let text = plain(v).trim()
+            if slots[c] == 1 { id = text; id_no = cell_no(t, r, c) }
+            else if slots[c] == 2 {
+                key_no = cell_no(t, r, c)
+                key = text
+                if inner && key != "" {
+                    let at = segs_of("${m.list}[0].${m.key.path}")
+                    let good = try { plain(typed(item, m.key, at, v)?) } catch { Refused { msg, .. } => { d.flag(key_no, msg); whole = false; "" } }
+                    key = move good
+                }
+            }
+        }
+        if !inner { id = key.clone(); id_no = key_no }
+        if id == "" { d.flag(id_no, "brakuje kodu: „${if inner { m.parent } else { m.key.label }}”"); continue }
+        let codes = ids_of(sets[si].offers)
+        if !codes.contains(id) && !d.coming.contains("$si $id") {
+            d.flag(id_no, "nie ma oferty „$id”${guess(id, codes)}")
+            whole = false
+        }
+        if whole && key == "" { d.flag(key_no, "brakuje klucza „${m.key.label}”"); continue }
+        if !whole {
+            for c in 0..slots.len() {
+                if slots[c] < 3 || c >= row.len() || row[c].is_null() || plain(row[c]) == "" { continue }
+                let col = m.columns[slots[c] - 3].clone()
+                let at = segs_of(if inner { "${m.list}[0].${col.path}" } else { col.path.clone() })
+                try { let _ = typed(item, col, at, row[c])? } catch { Refused { msg, .. } => d.flag(cell_no(t, r, c), msg) }
+            }
+            continue
+        }
+        if inner && codes.contains(id) && (mode == .Update || mode == .Remove) {
+            let have: Vec<str> = []
+            for o in listed(sets[si].offers) { if word_of(o, "id") == id { for e in listed(o.get_view(m.list) ?? std.json.Value.Null) { have.push(word_of(e, m.key.path)) } } }
+            if !have.contains(key) {
+                d.flag(key_no, "oferta „$id” nie ma wiersza „$key”${if have.len() == 0 { "" } else { "; ma: ${std.text.join(have, ", ")}" }}. Żeby go dodać, wybierz tryb „dodaj lub zmień”")
+                continue
+            }
+        }
+        let twin = "$id\u{1}$key"
+        if seen.lookup(twin) is .Some(was) { d.flag(key_no, "ten klucz jest już w ${where_is(was).replace("komórka", "komórce")}"); continue }
+        seen.insert(move twin, key_no)
+        if !owned.contains(id) { owners.push(id.clone()); first.insert(id.clone(), id_no) }
+        let mine = owned.lookup(id) ?? []
+        mine.push(key.clone())
+        owned.insert(id.clone(), move mine)
+
+        if mode == .Remove && !inner {
+            let who: Vec<Who> = []
+            who.push(.Gone(id.clone()))
+            d.blocks[si].push(Block { no: id_no, who: move who, lines: [] })
+            continue
+        }
+        let head: Vec<Seg> = []
+        if inner {
+            for s in segs_of(m.list) { head.push(s.clone()) }
+            head.push(.Named { key: key.clone(), how: if mode == .Upsert || mode == .Replace { .Make } else { .Need } })
+        }
+        let lines: Vec<Line> = []
+        if mode == .Remove { lines.push(Line { no: key_no, op: .Drop(Path { near: false, segs: head.clone(), text: "" }) }) }
+        else {
+            if inner && mode != .Update {
+                let at = joined(head, segs_of(m.key.path))
+                let v = typed(item, m.key, at, std.json.Value.Str(key.clone())) catch { Refused { .. } => std.json.Value.Null }
+                lines.push(Line { no: key_no, op: exact(at, v) })
+            }
+            for c in 0..slots.len() {
+                if slots[c] < 3 || c >= row.len() || row[c].is_null() { continue }
+                let col = m.columns[slots[c] - 3].clone()
+                let no = cell_no(t, r, c)
+                let at = joined(head, segs_of(col.path))
+                d.cells.insert(cell_key(si, id, m.label, if inner { key } else { "" }, col.label), no)
+                if plain(row[c]) == "" { lines.push(Line { no, op: .Drop(Path { near: false, segs: gently(at), text: "" }) }); continue }
+                try {
+                    lines.push(Line { no, op: exact(at, typed(item, col, at, row[c])?) })
+                    for a in col.also { lines.push(Line { no, op: exact(joined(head, segs_of(a.path)), std.json.Value.Str(a.value.clone())) }) }
+                } catch { Refused { msg, .. } => d.flag(no, msg) }
+            }
+        }
+        d.cells.insert(cell_key(si, id, m.label, if inner { key } else { "" }, ""), key_no)
+        let who: Vec<Who> = []
+        who.push(.One { id: id.clone(), make: !inner && (mode == .Upsert || mode == .Replace), base: "" })
+        d.blocks[si].push(Block { no: id_no, who: move who, lines: move lines })
+    }
+    if mode != .Replace { return }
+    if !inner {
+        for id in ids_of(sets[si].offers) {
+            if owned.contains(id) { continue }
+            let who: Vec<Who> = []
+            who.push(.Gone(id.clone()))
+            d.blocks[si].push(Block { no: cell_no(t, 0, 0), who: move who, lines: [] })
+        }
+        return
+    }
+    for id in owners {
+        let keep = owned.lookup(id) ?? []
+        d.orders.push(Order { set: si, id: id.clone(), list: m.list.clone(), field: m.key.path.clone(), keys: keep.clone() })
+        for o in listed(sets[si].offers) {
+            if word_of(o, "id") != id { continue }
+            let list = listed(o.get_view(m.list) ?? std.json.Value.Null)
+            let lines: Vec<Line> = []
+            for k in 0..list.len() {
+                if keep.contains(word_of(list[k], m.key.path)) { continue }
+                let segs = segs_of(m.list)
+                segs.push(.At { n: k, how: .Need })
+                lines.push(Line { no: first.lookup(id) ?? 0, op: .Drop(Path { near: false, segs: move segs, text: "" }) })
+            }
+            let who: Vec<Who> = []
+            who.push(.One { id: id.clone(), make: false, base: "" })
+            d.blocks[si].push(Block { no: first.lookup(id) ?? 0, who: move who, lines: move lines })
+        }
+    }
+}
+
+/// Puts the elements named in `keys` first, in that order.
+pub fn arranged(list: std.json.Value, field: str, keys: Vec<str>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    let all = listed(list)
+    for k in keys { for e in all { if word_of(e, field) == k { out.push(e.clone()) } } }
+    for e in all { if !keys.contains(word_of(e, field)) { out.push(e.clone()) } }
+    boxed(out)
+}
+
+/// Says a missing field or a schema path in the form's own names.
+priv fn in_form_words(msg: str, model: Model) -> str {
+    let out = msg.clone()
+    for m in model.lists {
+        if m.list != "" { out = out.replace("brakuje wymaganego pola `${m.list}`", "nie ma ani jednego wiersza w tabeli „${m.label}”") }
+        for c in m.columns { out = out.replace("brakuje wymaganego pola `${c.path}`", "brakuje „${c.label}”") }
+    }
+    out.replace("nie pasuje do schematu: .: ", "jest niekompletna: ")
+}
+
+priv fn number_at(v: std.json.Value, field: str) -> Option<i64> { if v.get_view(field) is .Some(n) { n.as_i64() } else { .None } }
+
+/// Periods of one parent that share a month.
+priv fn Draft.periods(mut d: Draft, si: u64, offers: std.json.Value, model: Model) {
+    for m in model.lists {
+        if m.from == "" { continue }
+        for o in listed(offers) {
+            let id = word_of(o, "id")
+            let list = listed(o.get_view(m.list) ?? std.json.Value.Null)
+            for i in 0..list.len() {
+                let .Some(from) = number_at(list[i], m.from) else { continue }
+                let till = number_at(list[i], m.to) ?? 9999
+                let no = d.cells.lookup(cell_key(si, id, m.label, "$from", "")) ?? 0
+                if till < from && no > 0 { d.flag(no, "okres kończy się w miesiącu $till, przed początkiem w miesiącu $from") }
+                for j in 0..list.len() {
+                    let .Some(other) = number_at(list[j], m.from) else { continue }
+                    if other > from && other <= till {
+                        let at = d.cells.lookup(cell_key(si, id, m.label, "$other", "")) ?? no
+                        if at > 0 { d.flag(at, "okresy oferty „$id” nachodzą na siebie: $from–$till i od $other") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn Draft.step(d: Draft, set: str, si: u64, id: str, m: ListModel, key: str, field: str, old: Option<str>, new: Option<str>, kind: str) -> Step {
+    let no = d.cells.lookup(cell_key(si, id, m.label, key, field)) ?? (d.cells.lookup(cell_key(si, id, m.label, key, "")) ?? 0)
+    let p = problem_at(no, "")
+    Step { set: set.clone(), id: id.clone(), list: m.label.clone(), key: key.clone(), field: field.clone(), kind: kind.clone(), old: old.clone(), new: new.clone(), table: p.table, row: p.row, col: p.col }
+}
+
+priv fn text_of(v: Option<std.json.Value>) -> Option<str> {
+    if v is .Some(x) { if x.is_null() { .None } else { .Some(shown_value(x)) } } else { .None }
+}
+
+/// What a person sees before saving: every difference by code, list row and form field.
+priv fn Draft.plan(d: Draft, set: str, si: u64, before: std.json.Value, after: std.json.Value, model: Model, keys: Map<str, str>, mut out: Vec<Step>) {
+    let ids = ids_of(after)
+    for id in ids_of(before) { if !ids.contains(id) { ids.push(id.clone()) } }
+    for id in ids {
+        let was = std.json.Value.Null
+        let now = std.json.Value.Null
+        for o in listed(before) { if word_of(o, "id") == id { was = o.clone() } }
+        for o in listed(after) { if word_of(o, "id") == id { now = o.clone() } }
+        if was == now { continue }
+        for m in model.lists {
+            if m.list == "" {
+                if now.is_null() { out.push(d.step(set, si, id, m, "", "", .None, .None, "remove")); break }
+                if was.is_null() { out.push(d.step(set, si, id, m, "", "", .None, .None, "add")) }
+                for c in m.columns {
+                    let a = text_of(look(was, segs_of(c.path), keys))
+                    let b = text_of(look(now, segs_of(c.path), keys))
+                    if a != b { out.push(d.step(set, si, id, m, "", c.label, a, b, "change")) }
+                }
+                continue
+            }
+            let olds = listed(was.get_view(m.list) ?? std.json.Value.Null)
+            let news = listed(now.get_view(m.list) ?? std.json.Value.Null)
+            for e in news {
+                let key = word_of(e, m.key.path)
+                let old = std.json.Value.Null
+                for x in olds { if key != "" && word_of(x, m.key.path) == key { old = x.clone() } }
+                if key == "" && olds.contains(e) { continue }
+                if old.is_null() { out.push(d.step(set, si, id, m, key, "", .None, .None, "add")) }
+                for c in m.columns {
+                    let a = text_of(look(old, segs_of(c.path), keys))
+                    let b = text_of(look(e, segs_of(c.path), keys))
+                    if a != b { out.push(d.step(set, si, id, m, key, c.label, a, b, "change")) }
+                }
+            }
+            for x in olds {
+                let key = word_of(x, m.key.path)
+                let left = false
+                for e in news { if word_of(e, m.key.path) == key && (key != "" || e == x) { left = true } }
+                if left { continue }
+                let parts: Vec<str> = []
+                for c in m.columns { if text_of(look(x, segs_of(c.path), keys)) is .Some(s) { parts.push("${c.label}: $s") } }
+                out.push(d.step(set, si, id, m, key, "", .Some(std.text.join(parts, ", ")), .None, "remove"))
+            }
+        }
+    }
+}
+
+/// Checks a change against all sets and returns either every problem or the plan and its result.
+pub fn judge(sets: Vec<OfferSet>, item: std.json.Value, model: Model, dictionary: Script, change: std.json.Value) -> Verdict {
+    let d = Draft { problems: [], blocks: [], cells: Map.new(), orders: [], coming: newcomers(sheets_of(change), sets, model) }
+    for _s in sets { d.blocks.push([]) }
+    let sheets = sheets_of(change)
+    for t in 0..sheets.len() { d.table(t, sheets[t], sets, model, item) }
+    let base = dictionary.clone()
+    base.blocks = []
+    for m in model.lists { if m.list != "" { base.keys.insert(m.list.clone(), m.key.path.clone()) } }
+    let done: Vec<OfferSet> = []
+    let patches: Vec<std.json.Value> = []
+    let plan: Vec<Step> = []
+    if d.problems.len() == 0 {
+        for si in 0..sets.len() {
+            let script = base.clone()
+            script.blocks = d.blocks[si].clone()
+            let orders: Vec<Order> = []
+            for o in d.orders { if o.set == si { orders.push(o.clone()) } }
+            try {
+                let r = run_ordered(sets[si].offers, item, script, orders)?
+                d.periods(si, r.doc, model)
+                d.plan(sets[si].name, si, sets[si].offers, r.doc, model, base.keys, mut plan)
+                patches.push(r.patch.clone())
+                done.push(OfferSet { name: sets[si].name.clone(), offers: r.doc.clone() })
+            } catch { Refused { no, msg } => d.flag(no, in_form_words(msg, model)) }
+        }
+    }
+    if d.problems.len() > 0 { return Verdict { problems: d.problems.clone(), plan: [], sets: [], patches: [] } }
+    Verdict { problems: [], plan: move plan, sets: move done, patches: move patches }
+}

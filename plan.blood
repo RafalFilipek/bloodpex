@@ -193,7 +193,7 @@ pub fn World.tasks(mut w: World) -> Vec<Task> fails { Refused } {
             match who {
                 .Gone(id) => if b.lines.len() > 0 { fail Refused { no: b.no, msg: "`-$id` usuwa ofertę, więc nie może mieć pól" } }
                 .One { id, .. } => {
-                    if gone.lookup(id) is .Some(no) { fail Refused { no: b.no, msg: "linia $no usuwa ofertę `$id`, a ta ją zmienia" } }
+                    if gone.lookup(id) is .Some(no) { fail Refused { no: b.no, msg: "${where_is(no)} usuwa ofertę `$id`, a ta ją zmienia" } }
                     if bases.lookup(id) is .Some(base) {
                         if made.insert(id.clone()) {
                             if base != "" && !bases.contains(base) { let _ = w.offer(base, b.no)? }
@@ -272,7 +272,7 @@ priv fn before(tasks: Vec<Task>) -> Vec<Vec<u64>> fails { Refused } {
             if is_add(o) && is_add(t) { if k < i { out[i].push(k) }; continue }
             let first = std.num.min<u64>(o.no, t.no)
             let second = std.num.max<u64>(o.no, t.no)
-            fail Refused { no: second, msg: if first == second { "ta linia ustawia to samo pole oferty `${t.id}` dwa razy" } else { "to samo pole oferty `${t.id}` ustawia już linia $first; zostaw jedną z nich" } }
+            fail Refused { no: second, msg: if first == second { "ta linia ustawia to samo pole oferty `${t.id}` dwa razy" } else { "to samo pole oferty `${t.id}` ustawia już ${where_is(first)}; zostaw jedną z nich" } }
         }
         for r in t.reads {
             let writers = of.lookup(r.id) ?? []

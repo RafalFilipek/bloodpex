@@ -1,6 +1,6 @@
 namespace impex.schema
 
-// The JSON Schema subset the offer schema uses. `format` is not enforced.
+// The JSON Schema subset the offer schema uses. Of `format`, only `date-time` is enforced.
 
 priv fn kind_name(v: std.json.Value) -> str {
     match v {
@@ -77,6 +77,9 @@ pub fn validate(root: std.json.Value, schema: std.json.Value, v: std.json.Value,
         if !ok { errs.push("$here: ${v.encode()} spoza listy ${e.encode()}") }
     }
     if v.as_str() is .Some(text) {
+        if s.get_view("format") is .Some(f) {
+            if f.as_str() == .Some("date-time") && !is_date_time(text) { errs.push("$here: `$text` to nie data z godziną i strefą, np. 2027-01-15T08:00:00+01:00") }
+        }
         let n: u64 = 0
         for _c in text.chars() { n += 1 }
         if n < (limit(s, "minLength") ?? 0) { errs.push("$here: tekst jest za krótki") }
@@ -151,4 +154,84 @@ pub fn is_rich(root: std.json.Value, schema: std.json.Value, path: Vec<str>, i: 
     if s.get_view("properties") is .Some(props) { if props.get_view(path[i]) is .Some(next) { if is_rich(root, next, path, i + 1) { return true } } }
     if is_index(path[i]) { if s.get_view("items") is .Some(next) { return is_rich(root, next, path, i + 1) } }
     false
+}
+
+/// Collects the value of `word` (say `enum` or `format`) wherever the schema puts it at `path[i..]`.
+pub fn words_at(root: std.json.Value, schema: std.json.Value, path: Vec<str>, i: u64, word: str, mut out: Vec<std.json.Value>) {
+    let s = resolve(root, schema)
+    for alt in ["anyOf", "oneOf", "allOf"] {
+        if s.get_view(alt) is .Some(alts) { for k in 0..alts.len() { if alts.at_view(k) is .Some(a) { words_at(root, a, path, i, word, mut out) } } }
+    }
+    if i == path.len() { if s.get_view(word) is .Some(w) { out.push(w.to_owned()) }; return }
+    if s.get_view("properties") is .Some(props) { if props.get_view(path[i]) is .Some(next) { words_at(root, next, path, i + 1, word, mut out) } }
+    if is_index(path[i]) { if s.get_view("items") is .Some(next) { words_at(root, next, path, i + 1, word, mut out) } }
+}
+
+/// The digits of `s[from..to]` as a number, or `.None` when anything else is there.
+priv fn digits(s: str, from: u64, to: u64) -> Option<u64> {
+    if to > s.len() { return .None }
+    let n: u64 = 0
+    for i in from..to {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    .Some(n)
+}
+
+priv fn month_days(y: u64, m: u64) -> u64 {
+    if m == 2 { return if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 { 29 } else { 28 } }
+    if m == 4 || m == 6 || m == 9 || m == 11 { 30 } else { 31 }
+}
+
+priv fn real(y: u64, mo: u64, d: u64, h: u64, mi: u64) -> bool { y > 1900 && mo >= 1 && mo <= 12 && d >= 1 && d <= month_days(y, mo) && h < 24 && mi < 60 }
+
+/// RFC 3339: `2027-01-15T08:00:00+01:00`, fractions of a second allowed.
+pub fn is_date_time(s: str) -> bool {
+    if s.len() < 20 { return false }
+    let .Some(y) = digits(s, 0, 4) else { return false }
+    let .Some(mo) = digits(s, 5, 7) else { return false }
+    let .Some(d) = digits(s, 8, 10) else { return false }
+    let .Some(h) = digits(s, 11, 13) else { return false }
+    let .Some(mi) = digits(s, 14, 16) else { return false }
+    let .Some(se) = digits(s, 17, 19) else { return false }
+    if s.byte(4) != '-' || s.byte(7) != '-' || s.byte(10) != 'T' || s.byte(13) != ':' || s.byte(16) != ':' { return false }
+    if !real(y, mo, d, h, mi) || se > 59 { return false }
+    let at: u64 = 19
+    if s.byte(at) == '.' {
+        at += 1
+        let from = at
+        while at < s.len() && s.byte(at) >= '0' && s.byte(at) <= '9' { at += 1 }
+        if at == from { return false }
+    }
+    if at + 1 == s.len() { return s.byte(at) == 'Z' }
+    if at + 6 != s.len() || (s.byte(at) != '+' && s.byte(at) != '-') || s.byte(at + 3) != ':' { return false }
+    (digits(s, at + 1, at + 3) ?? 99) < 24 && (digits(s, at + 4, at + 6) ?? 99) < 60
+}
+
+/// Day of the week of the last day of a 31-day month, 0 = Sunday (Sakamoto's method).
+priv fn last_sunday(y: u64, m: u64) -> u64 {
+    let shift: [u64] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]
+    let yy = if m < 3 { y - 1 } else { y }
+    31 - (yy + yy / 4 - yy / 100 + yy / 400 + shift[m - 1] + 31) % 7
+}
+
+/// `15.01.2027 08:00` in Polish time as RFC 3339; `.None` when it is not a real date with an hour.
+pub fn polish_time(s: str) -> Option<str> {
+    if s.len() != 16 || s.byte(2) != '.' || s.byte(5) != '.' || s.byte(10) != ' ' || s.byte(13) != ':' { return .None }
+    let .Some(d) = digits(s, 0, 2) else { return .None }
+    let .Some(mo) = digits(s, 3, 5) else { return .None }
+    let .Some(y) = digits(s, 6, 10) else { return .None }
+    let .Some(h) = digits(s, 11, 13) else { return .None }
+    let .Some(mi) = digits(s, 14, 16) else { return .None }
+    if !real(y, mo, d, h, mi) { return .None }
+    // Summer time runs from the last Sunday of March, 2:00, to the last Sunday of October, 3:00.
+    let summer = (mo > 3 && mo < 10)
+        || (mo == 3 && (d > last_sunday(y, 3) || (d == last_sunday(y, 3) && h >= 2)))
+        || (mo == 10 && (d < last_sunday(y, 10) || (d == last_sunday(y, 10) && h < 3)))
+    let cut: view str = s[0..2]
+    let month: view str = s[3..5]
+    let year: view str = s[6..10]
+    let clock: view str = s[11..16]
+    .Some("${year}-${month}-${cut}T${clock}:00+0${if summer { "2" } else { "1" }}:00")
 }

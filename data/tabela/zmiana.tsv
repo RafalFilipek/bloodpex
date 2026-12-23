@@ -1,0 +1,19 @@
+Zmiana	ZGL-1024 Ceny zimowe
+
+Internet domowy	Oferty	dodaj lub zmień
+Kod oferty	Nazwa	Wyróżnienie	Umowa (mies.)	Telewizja
+net-600-24m	Internet 600 Mb/s			
+net-1g-24m	Internet 1 Gb/s	Najczęściej wybierany		
+net-2g-24m	Internet 2 Gb/s		24	nie
+
+Internet domowy	Oferty › Ceny	zastąp
+Kod oferty	Od miesiąca	Do miesiąca	Kwota	Jednostka
+net-600-24m	1	6	30	zł/mies.
+net-600-24m	7	24	60	zł/mies.
+net-2g-24m	1	6	50	zł/mies.
+net-2g-24m	7	24	100	zł/mies.
+
+Internet i telewizja	Oferty › Ceny	zmień
+Kod oferty	Od miesiąca	Kwota
+love-24m	1	69,99
+love-12m	1	119,99

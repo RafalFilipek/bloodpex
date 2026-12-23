@@ -499,8 +499,8 @@ pub fn World.grow(mut w: World, mut offer: std.json.Value, id: str, segs: Vec<Se
                         if n > list.len() { fail Refused { no, msg: "`${shown(at)}` ma ${list.len()} el., więc najpierw utwórz [+${list.len()}]" } }
                         n < list.len()
                     }
-                    .Named { key, .. } => { o.push(w.key_of(at), std.json.Value.Str(key.clone())); w.called(offer, at, w.key_of(at), key).len() > 0 }
-                    .Match { field, want, .. } => { o.push(field, std.json.Value.Str(want.clone())); w.called(offer, at, field, want).len() > 0 }
+                    .Named { key, .. } => { o.push(w.key_of(at), w.name_value(at, w.key_of(at), key)); w.called(offer, at, w.key_of(at), key).len() > 0 }
+                    .Match { field, want, .. } => { o.push(field, w.name_value(at, field, want)); w.called(offer, at, field, want).len() > 0 }
                     _ => true,
                 }
                 if have { continue }
@@ -513,6 +513,14 @@ pub fn World.grow(mut w: World, mut offer: std.json.Value, id: str, segs: Vec<Se
         }
         head.push(s.clone())
     }
+}
+
+/// The name of a new element, as a number where the schema wants one.
+pub fn World.name_value(w: World, at: str, field: str, name: str) -> std.json.Value {
+    let types: Vec<str> = []
+    impex.schema.types_at(w.item, w.item, tokens("$at/0/${escape(field)}"), 0, mut types)
+    if types.len() > 0 && !types.contains("string") { return std.json.Value.parse(name) ?? std.json.Value.Str(name.clone()) }
+    std.json.Value.Str(name.clone())
 }
 
 /// Lines with `[?x]` that found their element in no offer: allowed, but likely a typo.
@@ -619,18 +627,28 @@ priv fn boxed(v: Vec<std.json.Value>) -> std.json.Value {
     .List { items: move out }
 }
 
-priv fn execute(doc: Vec<std.json.Value>, item: std.json.Value, script: Script) -> World fails { Refused } {
+priv fn execute(doc: Vec<std.json.Value>, item: std.json.Value, script: Script, orders: Vec<Order>) -> World fails { Refused } {
     let w = World { doc: doc.clone(), index: Map.new(), script: script.clone(), item: item.clone(), log: [], born: Set.new(), links: [], idle: Map.new(), start: Map.new(), remade: Set.new(), loose: Map.new() }
     w.reindex()?
     w.run()?
+    for o in orders {
+        if w.index.lookup(o.id) is .Some(i) {
+            if w.doc[i].get_view(o.list) is .Some(list) { w.doc[i] = put(w.doc[i], [o.list.clone()], 0, .Some(arranged(list, o.field, o.keys))) }
+        }
+    }
     w
 }
 
 /// Runs the whole script or nothing. `item` is the schema of one offer.
 pub fn run_script(doc: std.json.Value, item: std.json.Value, script: Script) -> Outcome fails { Refused } {
+    run_ordered(doc, item, script, [])?
+}
+
+/// `run_script` that then puts some inner lists in the given order.
+pub fn run_ordered(doc: std.json.Value, item: std.json.Value, script: Script, orders: Vec<Order>) -> Outcome fails { Refused } {
     if !doc.is_array() { fail Refused { no: 0, msg: "dokument musi być listą ofert" } }
     let before = listed(doc)
-    let w = execute(before, item, script)?
+    let w = execute(before, item, script, orders)?
     for o in w.doc {
         let errs: Vec<str> = []
         impex.schema.validate(item, item, o, "", mut errs)
@@ -669,6 +687,6 @@ pub fn run_script(doc: std.json.Value, item: std.json.Value, script: Script) -> 
             changes.push(Change { no: w.blame(id, ""), id: move id, path: "", kind: "add", old: .None, new: .Some(o.clone()) })
         }
     }
-    let again = try { let second = execute(w.doc, item, script)?; boxed(second.doc) == boxed(w.doc) } catch { Refused { .. } => false }
+    let again = try { let second = execute(w.doc, item, script, orders)?; boxed(second.doc) == boxed(w.doc) } catch { Refused { .. } => false }
     Outcome { doc: boxed(w.doc), changes: move changes, patch: .List { items: move patch }, repeatable: again, links: w.links.clone(), idle: w.unused() }
 }

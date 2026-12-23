@@ -1,0 +1,200 @@
+[
+  {
+    "name": "Internet domowy",
+    "offers": [
+      {
+        "id": "net-600-24m",
+        "name": "Internet 600 Mb/s",
+        "default": true,
+        "attributes": [
+          {
+            "attributeName": "umowa",
+            "value": {
+              "type": "STRING_ATTR",
+              "stringValue": "24"
+            }
+          },
+          {
+            "attributeName": "tv",
+            "value": {
+              "type": "BOOLEAN_ATTR",
+              "booleanValue": false
+            }
+          }
+        ],
+        "prices": [
+          {
+            "fromMonth": 1,
+            "toMonth": 24,
+            "amount": "65",
+            "suffix": "zł/mies."
+          }
+        ],
+        "actions": [
+          {
+            "blockType": "action-link",
+            "text": "Wybieram",
+            "url": "/zamowienie"
+          }
+        ]
+      },
+      {
+        "id": "net-1g-24m",
+        "name": "Internet 1 Gb/s",
+        "default": false,
+        "attributes": [
+          {
+            "attributeName": "umowa",
+            "value": {
+              "type": "STRING_ATTR",
+              "stringValue": "24"
+            }
+          },
+          {
+            "attributeName": "tv",
+            "value": {
+              "type": "BOOLEAN_ATTR",
+              "booleanValue": false
+            }
+          }
+        ],
+        "prices": [
+          {
+            "fromMonth": 1,
+            "toMonth": 24,
+            "amount": "85",
+            "suffix": "zł/mies."
+          }
+        ],
+        "actions": [
+          {
+            "blockType": "action-link",
+            "text": "Wybieram",
+            "url": "/zamowienie"
+          }
+        ],
+        "heroText": "Hit"
+      },
+      {
+        "id": "net-600-0m",
+        "name": "Internet 600 Mb/s",
+        "default": false,
+        "attributes": [
+          {
+            "attributeName": "umowa",
+            "value": {
+              "type": "STRING_ATTR",
+              "stringValue": "0"
+            }
+          },
+          {
+            "attributeName": "tv",
+            "value": {
+              "type": "BOOLEAN_ATTR",
+              "booleanValue": false
+            }
+          }
+        ],
+        "prices": [
+          {
+            "fromMonth": 1,
+            "toMonth": null,
+            "amount": "95",
+            "suffix": "zł/mies."
+          }
+        ],
+        "actions": [
+          {
+            "blockType": "action-link",
+            "text": "Wybieram",
+            "url": "/zamowienie"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Internet i telewizja",
+    "offers": [
+      {
+        "id": "love-24m",
+        "name": "Pakiet z telewizją",
+        "default": true,
+        "attributes": [
+          {
+            "attributeName": "umowa",
+            "value": {
+              "type": "STRING_ATTR",
+              "stringValue": "24"
+            }
+          },
+          {
+            "attributeName": "tv",
+            "value": {
+              "type": "BOOLEAN_ATTR",
+              "booleanValue": true
+            }
+          }
+        ],
+        "prices": [
+          {
+            "fromMonth": 1,
+            "toMonth": 6,
+            "amount": "79,99",
+            "suffix": "zł/mies."
+          },
+          {
+            "fromMonth": 7,
+            "toMonth": 24,
+            "amount": "109,99",
+            "suffix": "zł/mies."
+          }
+        ],
+        "actions": [
+          {
+            "blockType": "action-link",
+            "text": "Wybieram",
+            "url": "/zamowienie"
+          }
+        ],
+        "heroText": "Najczęściej wybierany"
+      },
+      {
+        "id": "love-12m",
+        "name": "Pakiet z telewizją",
+        "default": false,
+        "attributes": [
+          {
+            "attributeName": "umowa",
+            "value": {
+              "type": "STRING_ATTR",
+              "stringValue": "12"
+            }
+          },
+          {
+            "attributeName": "tv",
+            "value": {
+              "type": "BOOLEAN_ATTR",
+              "booleanValue": true
+            }
+          }
+        ],
+        "prices": [
+          {
+            "fromMonth": 1,
+            "toMonth": 12,
+            "amount": "124,99",
+            "suffix": "zł/mies."
+          }
+        ],
+        "actions": [
+          {
+            "blockType": "action-link",
+            "text": "Wybieram",
+            "url": "/zamowienie"
+          }
+        ]
+      }
+    ]
+  }
+]
