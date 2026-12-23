@@ -5,7 +5,7 @@ namespace impex
 pub struct Change { pub no: u64, pub id: str, pub path: str, pub kind: str, pub old: Option<std.json.Value>, pub new: Option<std.json.Value> }
 
 /// The changed list, what changed, and whether running the script again would change it further.
-pub struct Outcome { pub doc: std.json.Value, pub changes: Vec<Change>, pub patch: std.json.Value, pub repeatable: bool, pub links: Vec<Link> }
+pub struct Outcome { pub doc: std.json.Value, pub changes: Vec<Change>, pub patch: std.json.Value, pub repeatable: bool, pub links: Vec<Link>, pub idle: Vec<u64> }
 
 @derive(Copy)
 pub struct Money { pub cents: i64, pub fraction: bool }
@@ -111,7 +111,7 @@ pub fn plain(v: std.json.Value) -> str {
 }
 
 /// Everything a run needs to look things up.
-pub struct World { doc: Vec<std.json.Value>, index: Map<str, u64>, script: Script, item: std.json.Value, log: Vec<Touch>, born: Set<str>, links: Vec<Link> }
+pub struct World { doc: Vec<std.json.Value>, index: Map<str, u64>, script: Script, item: std.json.Value, log: Vec<Touch>, born: Set<str>, links: Vec<Link>, idle: Map<u64, bool>, start: Map<str, std.json.Value>, remade: Set<str>, loose: Map<str, Vec<str>> }
 
 /// Line `no` wrote `path` of offer `id`.
 pub struct Touch { no: u64, id: str, path: str }
@@ -147,21 +147,64 @@ pub fn World.reach(w: World, offer: std.json.Value, start: str, segs: Vec<Seg>, 
             if s is .Key(name) { next.push("$at/${escape(name)}"); continue }
             let list = dig(offer, tokens(at), 0) ?? std.json.Value.Null
             if !list.is_array() && !list.is_null() { fail Refused { no, msg: "`${shown(at)}` nie jest listą" } }
+            if how_of(s) == .May {
+                if w.found_before(offer, at, s) is .Some(n) {
+                    if n < list.len() && !is_hole(list.at_view(n) ?? std.json.Value.Null) { next.push("$at/$n") }
+                }
+                continue
+            }
             match s {
                 .Key(_) => (),
                 .Every => for k in 0..list.len() { if !is_hole(list.at_view(k) ?? std.json.Value.Null) { next.push("$at/$k") } }
-                .At(n) => {
+                .At { n, .. } => {
                     if n >= list.len() { fail Refused { no, msg: "`${shown(at)}` ma ${list.len()} el., więc nie ma pozycji $n (liczymy od 0)" } }
+                    if (w.loose.lookup(plain(offer.get_view("id") ?? std.json.Value.Null)) ?? []).contains("$at/$n") {
+                        fail Refused { no, msg: "element nr $n w `${shown(at)}` dopisuje dopiero ten skrypt; wskaż go nazwą, bo numer zależy od kolejności" }
+                    }
                     if is_hole(list.at_view(n) ?? std.json.Value.Null) { fail Refused { no, msg: "element `${shown(at)}` nr $n jest w tym skrypcie usuwany" } }
                     next.push("$at/$n")
                 }
-                .Named { key, .. } => next.push(pick(list, at, w.key_of(at), key, no)?)
-                .Match { field, want } => next.push(pick(list, at, field, want, no)?)
+                .Named { key, .. } => next.push(w.pick(offer, list, at, w.key_of(at), key, no)?)
+                .Match { field, want, .. } => next.push(w.pick(offer, list, at, field, want, no)?)
             }
         }
         now = move next
     }
     now
+}
+
+/// The list at `at` as the offer, or the one it copies, was before the script. A list the script wrote as a whole starts from what was written.
+pub fn World.began(w: World, offer: std.json.Value, at: str) -> std.json.Value {
+    let id = plain(offer.get_view("id") ?? std.json.Value.Null)
+    let path = tokens(at)
+    let up = ""
+    let own = false
+    for t in path { up.push("/${escape(t)}"); if w.remade.contains("$id$up") { own = true } }
+    let from = if own { offer.clone() } else { w.start.lookup(id) ?? offer.clone() }
+    dig(from, path, 0) ?? std.json.Value.Null
+}
+
+/// The number of the element a `[?x]` step means. Elements the script adds do not count.
+pub fn World.found_before(w: World, offer: std.json.Value, at: str, s: Seg) -> Option<u64> {
+    let list = w.began(offer, at)
+    let hits: Vec<u64> = match s {
+        .At { n, .. } => { if n < list.len() { return .Some(n) }; return .None }
+        .Named { key, .. } => named(list, w.key_of(at), key),
+        .Match { field, want, .. } => named(list, field, want),
+        _ => [],
+    }
+    if hits.len() == 0 { .None } else { .Some(hits[0]) }
+}
+
+/// Elements whose `field` is `want`. Old elements answer to the name they had before the script, so
+/// a line that renames one does not hide it from the others; added elements answer to their own.
+pub fn World.called(w: World, offer: std.json.Value, at: str, field: str, want: str) -> Vec<u64> {
+    let list = dig(offer, tokens(at), 0) ?? std.json.Value.Null
+    let before = w.began(offer, at)
+    let out: Vec<u64> = []
+    for k in named(before, field, want) { if !is_hole(list.at_view(k) ?? hole()) { out.push(k) } }
+    for k in named(list, field, want) { if k >= before.len() { out.push(k) } }
+    out
 }
 
 priv fn shown(pointer: str) -> str { std.text.join(tokens(pointer), ".") }
@@ -174,8 +217,8 @@ priv fn named(list: std.json.Value, field: str, want: str) -> Vec<u64> {
     out
 }
 
-priv fn pick(list: std.json.Value, at: str, field: str, want: str, no: u64) -> str fails { Refused } {
-    let hits = named(list, field, want)
+pub fn World.pick(w: World, offer: std.json.Value, list: std.json.Value, at: str, field: str, want: str, no: u64) -> str fails { Refused } {
+    let hits = w.called(offer, at, field, want)
     if hits.len() == 1 { return "$at/${hits[0]}" }
     if hits.len() > 1 { fail Refused { no, msg: "w `${shown(at)}` jest ${hits.len()} el. z $field = `$want`; wskaż jeden numerem, np. [${hits[0]}]" } }
     let have: Vec<str> = []
@@ -398,9 +441,14 @@ pub fn World.apply(mut w: World, mut offer: std.json.Value, id: str, l: Line) fa
         }
         .Set { path, to } => {
             let segs = w.segs(path)
-            for at in w.reach(offer, "", segs, no)? {
+            let hits = w.reach(offer, "", segs, no)?
+            let may = false
+            for s in segs { if how_of(s) == .May { may = true } }
+            if may { w.idle.insert(no, hits.len() == 0 && (w.idle.lookup(no) ?? true)) }
+            for at in hits {
                 w.guard(id, at, no)?
                 let v = w.eval(to, Place { offer: offer.clone(), at: at.clone(), no, depth: 0 })?
+                if v.is_array() || v.is_object() { w.remade.insert("$id$at") }
                 offer = put(offer, tokens(at), 0, .Some(move v))
                 w.touch(no, id, at)
             }
@@ -413,8 +461,9 @@ pub fn World.apply(mut w: World, mut offer: std.json.Value, id: str, l: Line) fa
                 let slot = "$at/${list.len()}"
                 let v = w.eval(to, Place { offer: offer.clone(), at: slot.clone(), no, depth: 0 })?
                 let field = w.key_of(at)
-                let same = if v.get_view(field) is .Some(k) { named(list, field, plain(k)) } else { [] }
+                let same = if v.get_view(field) is .Some(k) { w.called(offer, at, field, plain(k)) } else { [] }
                 if list.is_null() { offer = put(offer, tokens(at), 0, .Some(std.json.Value.List { items: std.buf.new<std.json.Value>() })) }
+                if same.len() == 0 { w.name_only(id, slot) }
                 let target = if same.len() > 0 { "$at/${same[0]}" } else { move slot }
                 let base = dig(offer, tokens(target), 0) ?? std.json.object().finish()
                 let next = if v.is_object() { merge(base, v) } else { move v }
@@ -430,27 +479,48 @@ pub fn World.guard(w: World, id: str, at: str, no: u64) fails { Refused } {
     if at == "/id" { fail Refused { no, msg: "id oferty `$id` jest stałe; nową ofertę tworzy `+nowe-id like $id`" } }
 }
 
-/// Creates the elements a path marks with `[+name]` when they are missing.
+/// Notes an element appended by name: its number depends on the order of lines, so none may use it.
+pub fn World.name_only(mut w: World, id: str, slot: str) {
+    let list = w.loose.lookup(id) ?? []
+    list.push(slot.clone())
+    w.loose.insert(id.clone(), move list)
+}
+
+/// Creates the elements a path marks with `[+x]` when they are missing.
 pub fn World.grow(mut w: World, mut offer: std.json.Value, id: str, segs: Vec<Seg>, no: u64) fails { Refused } {
     let head: Vec<Seg> = []
     for s in segs {
-        if s is .Named { key, make } {
-            if make {
-                for at in w.reach(offer, "", head, no)? {
-                    let list = dig(offer, tokens(at), 0) ?? std.json.Value.Null
-                    let field = w.key_of(at)
-                    if named(list, field, key).len() > 0 { continue }
-                    if !list.is_array() { offer = put(offer, tokens(at), 0, .Some(std.json.Value.List { items: std.buf.new<std.json.Value>() })) }
-                    let o = std.json.object()
-                    o.push(field, std.json.Value.Str(key.clone()))
-                    let slot = "$at/${list.len()}"
-                    offer = put(offer, tokens(slot), 0, .Some(o.finish()))
-                    w.touch(no, id, slot)
+        if how_of(s) == .Make {
+            for at in w.reach(offer, "", head, no)? {
+                let list = dig(offer, tokens(at), 0) ?? std.json.Value.Null
+                let o = std.json.object()
+                let have = match s {
+                    .At { n, .. } => {
+                        if n > list.len() { fail Refused { no, msg: "`${shown(at)}` ma ${list.len()} el., więc najpierw utwórz [+${list.len()}]" } }
+                        n < list.len()
+                    }
+                    .Named { key, .. } => { o.push(w.key_of(at), std.json.Value.Str(key.clone())); w.called(offer, at, w.key_of(at), key).len() > 0 }
+                    .Match { field, want, .. } => { o.push(field, std.json.Value.Str(want.clone())); w.called(offer, at, field, want).len() > 0 }
+                    _ => true,
                 }
+                if have { continue }
+                if !list.is_array() { offer = put(offer, tokens(at), 0, .Some(std.json.Value.List { items: std.buf.new<std.json.Value>() })) }
+                let slot = "$at/${list.len()}"
+                offer = put(offer, tokens(slot), 0, .Some(o.finish()))
+                if !(s is .At { .. }) { w.name_only(id, slot) }
+                w.touch(no, id, slot)
             }
         }
         head.push(s.clone())
     }
+}
+
+/// Lines with `[?x]` that found their element in no offer: allowed, but likely a typo.
+pub fn World.unused(w: World) -> Vec<u64> {
+    let out: Vec<u64> = []
+    w.idle.for_each { no, quiet => if quiet { out.push(no) } }
+    out.sort()
+    out
 }
 
 pub fn World.holds(w: World, offer: std.json.Value, c: Cond) -> bool {
@@ -550,7 +620,7 @@ priv fn boxed(v: Vec<std.json.Value>) -> std.json.Value {
 }
 
 priv fn execute(doc: Vec<std.json.Value>, item: std.json.Value, script: Script) -> World fails { Refused } {
-    let w = World { doc: doc.clone(), index: Map.new(), script: script.clone(), item: item.clone(), log: [], born: Set.new(), links: [] }
+    let w = World { doc: doc.clone(), index: Map.new(), script: script.clone(), item: item.clone(), log: [], born: Set.new(), links: [], idle: Map.new(), start: Map.new(), remade: Set.new(), loose: Map.new() }
     w.reindex()?
     w.run()?
     w
@@ -570,7 +640,7 @@ pub fn run_script(doc: std.json.Value, item: std.json.Value, script: Script) -> 
             fail Refused { no: w.blame(id, if at == "." { "" } else { move at }), msg: "oferta `$id` nie pasuje do schematu: ${std.text.join(errs, "; ")}" }
         }
     }
-    if w.doc == before { return Outcome { doc: doc.clone(), changes: [], patch: boxed([]), repeatable: true, links: w.links.clone() } }
+    if w.doc == before { return Outcome { doc: doc.clone(), changes: [], patch: boxed([]), repeatable: true, links: w.links.clone(), idle: w.unused() } }
     let changes: Vec<Change> = []
     let patch = std.buf.new<std.json.Value>()
     let gone: Vec<u64> = []
@@ -600,5 +670,5 @@ pub fn run_script(doc: std.json.Value, item: std.json.Value, script: Script) -> 
         }
     }
     let again = try { let second = execute(w.doc, item, script)?; boxed(second.doc) == boxed(w.doc) } catch { Refused { .. } => false }
-    Outcome { doc: boxed(w.doc), changes: move changes, patch: .List { items: move patch }, repeatable: again, links: w.links.clone() }
+    Outcome { doc: boxed(w.doc), changes: move changes, patch: .List { items: move patch }, repeatable: again, links: w.links.clone(), idle: w.unused() }
 }

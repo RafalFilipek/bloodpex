@@ -13,6 +13,7 @@ pub struct Reply {
     pub repeatable: bool = true,
     pub changes: Vec<Change> = [],
     pub links: Vec<Link> = [],
+    pub idle: Vec<u64> = [],
     pub patch: std.json.Value = std.json.Value.Null,
     pub doc: std.json.Value = std.json.Value.Null,
 }
@@ -28,7 +29,7 @@ pub fn answer(r: Request) -> Reply {
         try { parse(r.dictionary, mut s)? } catch { Refused { no, msg } => fail Refused { no: 0, msg: "słownik, linia $no: $msg" } }
         parse(r.script, mut s)?
         let done = run_script(json(r.doc, "oferty")?, json(r.schema, "schemat")?, s)?
-        Reply { ok: true, repeatable: done.repeatable, changes: move done.changes, links: move done.links, patch: move done.patch, doc: move done.doc }
+        Reply { ok: true, repeatable: done.repeatable, changes: move done.changes, links: move done.links, idle: move done.idle, patch: move done.patch, doc: move done.doc }
     } catch { Refused { no, msg } => Reply { ok: false, no, msg } }
 }
 
@@ -59,6 +60,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         if args[0] == "plan" {
             for c in r.changes { std.sys.Stdio.write_out("linia ${c.no}  ${c.id}${c.path}\n  - ${side(c.old)}\n  + ${side(c.new)}\n")? }
             std.sys.Stdio.write_out("zmian: ${r.changes.len()}\n")?
+            for no in r.idle { std.sys.Stdio.write_out("uwaga: linia $no nic nie zmieniła, bo żadna oferta nie ma takiego elementu\n")? }
             if !r.repeatable { std.sys.Stdio.write_out("uwaga: ponowne uruchomienie zmieni oferty jeszcze raz\n")? }
         } else { std.sys.Stdio.write_out("${std.json.encode_pretty(if args[0] == "patch" { r.patch } else { r.doc })}\n")? }
         0

@@ -12,7 +12,7 @@ $święta
 love-24
   $święta
   cena: 99,99
-  prices[potem].amount = cena + 20
+  cena_2 = cena + 20
   descriptions[Router Wi-Fi 6 w cenie].description: Wymiana na nowszy model **co 2 lata**.
 
 love-12

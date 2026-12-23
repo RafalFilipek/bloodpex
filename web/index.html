@@ -88,6 +88,7 @@ const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#
 const START=window.IMPEX;
 const PRE={'Święta':START.script,
 'Codzienne zmiany':'$promo\n  text: Promocja\n  icon: percent\n\n# cena i krótki tekst\nlove-12\n  cena: 119,99\n  dopisek: przez rok\n\n# naklejka na ofercie\nlove-0\n  naklejki += $promo\n\n# promocja jako osobna oferta, od razu wybrana na start\n+love-24-promo like love-24\n  cena = @love-24.cena - 20\n  naklejki += $promo\n  na_start: tak\n',
+'Drugi i trzeci schodek':'# tylko w ofertach, które mają taki schodek\n*\n  cena_2 = .amount + 5\n  cena_3 = .amount + 10%\n\n# a tu schodek powstanie, jeśli go nie ma\nlove-0\n  prices[+1].amount: 159,99\n  prices[+1].prefix: potem\n',
 'Jedna cena':'love-24\n  cena: 99,99\n',
 'Nowa oferta z istniejącej':'+love-36 like love-24\n  umowa: 36\n  cena = @love-24.cena - 10%\n  dopisek: przez 36 miesięcy\n  descriptions[+Montaż gratis].description: Technik przyjedzie **w 48 godzin**.\n',
 'Tabela':'id | cena | hasło | dopisek\n  love-24 | 94,99 | Hit | \n  love-12 | = @love-24.cena + 20 | |\n  +love-6 like love-12 | 134,99 | Na próbę | przez 6 miesięcy\n',
@@ -102,7 +103,7 @@ const RULES=[['Id wskazuje ofertę','Pod nim, z wcięciem, tylko to, co się zmi
 ['Minus usuwa','Pole, element listy albo całą ofertę.','love-12\n  - hasło\n-love-0'],
 ['Dolar to Twój lokalny obiekt','Raz jest wartością, raz zestawem zmian do użycia w wielu ofertach.','$święta\n  hasło: Hit na święta\n\nlove-24, love-12\n  $święta'],
 ['Małpa czyta inną ofertę','Zapisujesz zależność, a nie przepisaną liczbę. Kolejność linii nie ma znaczenia, bo silnik sam ustala, co policzyć najpierw.','cena = @love-24.cena + 20'],
-['Nawias znajduje element po nazwie','Kolejność na liście przestaje mieć znaczenie. `[+nazwa]` go utworzy.','prices[potem].amount: 119,99\nstickers += $gwiazdka'],
+['Nawias wskazuje element listy','Po numerze (od 0) albo po nazwie. `?` zmienia tylko tam, gdzie element jest, a `+` tworzy brakujący.','prices[1].amount: 119,99\nprices[?1].amount = .amount + 5\nprices[+1].amount: 119,99\nnaklejki[Hit].icon: star'],
 ['Gwiazdka to wszystkie oferty','Wygrywa zapis bardziej szczegółowy: konkretne id, potem warunek, na końcu sama gwiazdka.','* if umowa = 24 and cena > 100\n  hasło: Hit']];
 const TABS=[['script','Zmiany'],['dictionary','Słownik'],['doc','Oferty (JSON)']];
 let st={tab:'script',script:START.script,dictionary:START.dictionary,doc:START.doc},view='after',look='grid',all=false,focus='',sel='love-24',reply=null,lit=0,eng=null,timer=0;
@@ -133,7 +134,7 @@ function card(o,ch,cls){const hit=p=>ch.find(c=>c.path!==''&&(c.path===p||p.star
  <div class="act">${(o.actions||[]).map(a=>esc(a.text)).join(', ')}</div></article>`}
 
 // Every leaf of an offer, labelled the way a script would address it.
-function dict(){const al={},key={};for(const l of st.dictionary.split('\n')){let m=/^alias\s+([^\s:]+)\s*:\s*(.+?)\s*$/.exec(l);if(m)al[m[2]]=m[1];m=/^key\s+([^\s:]+)\s*:\s*(\S+)/.exec(l);if(m)key[m[1]]=m[2]}return{al,key}}
+function dict(){const al={},key={};for(const l of st.dictionary.split('\n')){let m=/^alias\s+([^\s:]+)\s*:\s*(.+?)\s*$/.exec(l);if(m)al[m[2].replaceAll('[?','[').replaceAll('[+','[')]=m[1];m=/^key\s+([^\s:]+)\s*:\s*(\S+)/.exec(l);if(m)key[m[1]]=m[2]}return{al,key}}
 function leaves(o,key){const out=new Map;(function w(v,p,l,name){if(v&&typeof v==='object'&&!v.root){if(Array.isArray(v))v.forEach((x,i)=>{const k=x?.[key[name]||'id'];w(x,`${p}/${i}`,`${l}[${k??i}]`,'')});else for(const k in v)w(v[k],`${p}/${k.replace(/~/g,'~0').replace(/\//g,'~1')}`,l?`${l}.${k}`:k,k)}else out.set(l,{p,v})})(o,'','','');out.delete('id');return out}
 const text=v=>v===null?'null':v?.root?rich(v):String(v);
 // What the three views share: labelled leaves before and after, and one editable value.
@@ -141,7 +142,7 @@ function sheet(list,base,ch){const {al,key}=dict(),now=new Map(list.map(o=>[o.id
  const elems=new Map(list.map(o=>{const s=new Set;for(const l of now.get(o.id).keys())for(let i=l.indexOf(']');i>=0;i=l.indexOf(']',i+1))s.add(l.slice(0,i+1));return[o.id,s]}));
  const differs=(id,l)=>view==='after'&&!born.has(id)&&JSON.stringify(old.get(id)?.get(l)?.v)!==JSON.stringify(now.get(id)?.get(l)?.v);
  // A missing named element is written with a plus, so it gets created; a missing number cannot be.
- const field=(id,l)=>{if(now.get(id)?.has(l))return al[l]||l;let out='',at=0,ok=true;for(const m of l.matchAll(/\[([^\]]*)\]/g)){const upto=l.slice(0,m.index+m[0].length);if(!elems.get(id)?.has(upto)){if(/^\d+$/.test(m[1]))ok=false;out+=l.slice(at,m.index)+`[+${m[1]}]`}else out+=l.slice(at,m.index)+m[0];at=m.index+m[0].length}return ok?(out===l.slice(0,at)&&al[l]||out+l.slice(at)):''};
+ const field=(id,l)=>{if(now.get(id)?.has(l))return al[l]||l;let out='',at=0,ok=true;for(const m of l.matchAll(/\[([^\]]*)\]/g)){const upto=l.slice(0,m.index+m[0].length);if(!elems.get(id)?.has(upto)){out+=l.slice(at,m.index)+`[+${m[1]}]`}else out+=l.slice(at,m.index)+m[0];at=m.index+m[0].length}return ok?(out===l.slice(0,at)&&al[l]||out+l.slice(at)):''};
  const value=(id,l)=>{const x=now.get(id)?.get(l),was=old.get(id)?.get(l),d=differs(id,l),fx=x&&view==='after'?formula(id,x.p):'',name=view==='after'?field(id,l):'',v=x?esc(text(x.v)):'<span class="t-c nil">–</span>';
   return{d,x,tip:(d&&was?text(was.v)+' → ':'')+(x?text(x.v):''),html:`${d&&was?`<span class="was">${esc(text(was.v))}</span>`:''}${name?`<button class="edit" data-id="${esc(id)}" data-f="${esc(name)}" data-v="${esc(fx||(x?text(x.v):''))}" aria-label="Zmień: ${esc(name)}, ${esc(id)}">${v}</button>`:v}${fx?`<span class="fx">${esc(fx)}</span>`:''}`}};
  return{al,now,old,born,differs,value}}
@@ -171,7 +172,7 @@ function draw(){let base=[];try{base=JSON.parse(st.doc)}catch{}
  $('count').textContent=ok?`Zmiany: ${ch.length}`:'Zmiany: skrypt ma błąd';
  $('log').innerHTML=ch.map(c=>`<li><button data-l="${c.no}"><span>linia ${c.no}</span><code>${esc(c.id+c.path)}</code><span>${c.path===''?(c.kind==='add'?'nowa oferta':'usunięta oferta'):`${c.old!=null?`<s>${esc(plain(c.old))}</s> `:''}${c.new!=null?esc(Array.isArray(c.new)?c.new.map(plain).join(', '):plain(c.new)):c.kind==='remove'?'usunięte':'null'}`}</span></button></li>`).join('');
  $('patch').textContent=ok?JSON.stringify(reply.patch,null,2):'';
- const s=$('say');s.className=ok?'':'bad';s.textContent=!reply?'Uruchamiam silnik…':!ok?(reply.no?`Linia ${reply.no}: `:'')+reply.msg:!ch.length?'Nic do zmiany: oferty już tak wyglądają.':reply.repeatable?'Gotowe. Ponowne uruchomienie niczego nie zepsuje.':'Uwaga: ten skrypt opiera się na obecnych wartościach, więc drugie uruchomienie da inny wynik albo błąd.';
+ const s=$('say');s.className=ok?'':'bad';s.textContent=!reply?'Uruchamiam silnik…':!ok?(reply.no?`Linia ${reply.no}: `:'')+reply.msg:!ch.length&&!reply.idle.length?'Nic do zmiany: oferty już tak wyglądają.':reply.idle.length?`Linia ${reply.idle.join(', ')} nic nie zmieniła: żadna oferta nie ma takiego elementu.`:reply.repeatable?'Gotowe. Ponowne uruchomienie niczego nie zepsuje.':'Uwaga: ten skrypt opiera się na obecnych wartościach, więc drugie uruchomienie da inny wynik albo błąd.';
  $('commit').disabled=!ok||!ch.length;paint()}
 async function run(){if(!eng)return;try{reply=ask(st.script)}catch(e){reply={ok:false,no:0,msg:'Silnik się zatrzymał na tym skrypcie. Popraw ostatnią zmianę.'};await boot()}
  try{localStorage.setItem('impex-sheet',st.script)}catch{}draw()}
@@ -181,7 +182,7 @@ function setScript(s){st.script=s;st.tab='script';lit=0;show();run()}
 /// Writes one card edit back into the script.
 function write(id,field,value){const line=value.startsWith('=')?`  ${field} ${value}`:`  ${field}: ${/^["[{]/.test(value)?JSON.stringify(value):value}`,L=st.script.replace(/\s+$/,'').split('\n');
  const head=L.findIndex(l=>l.replace(/:\s*$/,'').trim()===id||(l.startsWith('+'+id)&&/^(\s|:|$)/.test(l.slice(id.length+1))&&!l.includes('|')));let out=[...L];
- if(head>=0){let e=head+1,at=-1;while(e<L.length&&(/^\s/.test(L[e])||L[e]===''))e++;while(e>head+1&&L[e-1]==='')e--;const bare=x=>x.replaceAll('[+','['),want=bare(field);for(let i=head+1;i<e;i++){const t=bare(L[i].trim());if(t.startsWith(want)&&/^\s*[:=]/.test(t.slice(want.length)))at=i}if(at>=0){const p=/^\s*(\S.*?)\s*[:=]/.exec(L[at]);out[at]=L[at].includes('[+')?line.replace(field,p[1]):line}else out.splice(e,0,line)}
+ if(head>=0){let e=head+1,at=-1;while(e<L.length&&(/^\s/.test(L[e])||L[e]===''))e++;while(e>head+1&&L[e-1]==='')e--;const bare=x=>x.replaceAll('[+','[').replaceAll('[?','['),want=bare(field);for(let i=head+1;i<e;i++){const t=bare(L[i].trim());if(t.startsWith(want)&&/^\s*[:=]/.test(t.slice(want.length)))at=i}if(at>=0){const p=/^\s*(\S.*?)\s*[:=]/.exec(L[at]);out[at]=/\[[+?]/.test(L[at])?line.replace(field,p[1]):line}else out.splice(e,0,line)}
  else{const star=L.findIndex(l=>l.startsWith('*'));out.splice(star<0?L.length:star,0,...(star<0&&L.join('')?['']:[]),id,line,...(star<0?[]:['']))}
  let s=out.join('\n').replace(/^\n+/,'')+'\n';view='after';setScript(s);const n=st.script.split('\n').lastIndexOf(line)+1;lit=n;paint();seek(n)}
 function seek(n){const b=document.querySelector('.ed');b.scrollTop=Math.max(0,n*24-b.clientHeight/2)}

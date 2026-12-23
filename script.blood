@@ -4,9 +4,19 @@ namespace impex
 @derive(Eq, Show)
 pub struct Refused { pub no: u64, pub msg: str }
 
-/// One step of a path: `.name`, `[0]`, `[*]`, `[key]`, `[+key]` or `[field=value]`.
+/// What a missing list element means: a refusal, `[+x]` create it, `[?x]` skip the line.
+/// `Beyond` marks a number past the end of the list as it was before the script.
+@derive(Copy, Eq)
+pub enum How { Need, Make, May, Beyond }
+
+/// One step of a path: `.name`, `[0]`, `[*]`, `[key]` or `[field=value]`; elements also as `[+x]` and `[?x]`.
 @derive(Eq)
-pub enum Seg { Key { name: str }, At { n: u64 }, Every, Named { key: str, make: bool }, Match { field: str, want: str } }
+pub enum Seg { Key { name: str }, At { n: u64, how: How }, Every, Named { key: str, how: How }, Match { field: str, want: str, how: How } }
+
+/// How a step treats a missing element.
+pub fn how_of(s: Seg) -> How {
+    match s { .At { how, .. } => how, .Named { how, .. } => how, .Match { how, .. } => how, _ => .Need }
+}
 
 /// `near` paths start with a dot and look beside the field being written.
 @derive(Eq)
@@ -123,30 +133,28 @@ priv fn Parser.quoted(mut p: Parser) -> str fails { Refused } {
 }
 
 priv fn Parser.bracket(mut p: Parser) -> Seg fails { Refused } {
-    let make = p.eat('+')
+    let how: How = if p.eat('+') { .Make } else if p.eat('?') { .May } else { .Need }
     let c = p.peek()
     if c == '"' || c == '\'' {
         let key = p.quoted()?
         if !p.eat(']') { fail p.refuse("brakuje `]`") }
-        return .Named { key: move key, make }
+        return .Named { key: move key, how }
     }
     let from = p.at
     while p.at < p.src.len() && p.raw() != ']' { p.at += 1 }
     if p.at >= p.src.len() { fail p.refuse("brakuje `]`") }
     let body = p.cut(from).trim()
     p.at += 1
-    if body == "*" { return .Every }
+    if body == "*" { if how != .Need { fail p.refuse("`*` stoi w nawiasie samo") }; return .Every }
     if body == "" { fail p.refuse("w `[]` podaj nazwę, numer albo `*`") }
-    if !make {
-        let number = true
-        for i in 0..body.len() { if !digit(body.byte(i)) { number = false } }
-        if number { return .At(std.num.parse_u64(body) ?? 0) }
-        if body.contains("=") {
-            let kv = body.split("=")
-            return .Match { field: kv[0].trim(), want: kv[1].trim() }
-        }
+    let number = true
+    for i in 0..body.len() { if !digit(body.byte(i)) { number = false } }
+    if number { return .At { n: std.num.parse_u64(body) ?? 0, how } }
+    if body.contains("=") {
+        let kv = body.split("=")
+        return .Match { field: kv[0].trim(), want: kv[1].trim(), how }
     }
-    .Named { key: move body, make }
+    .Named { key: move body, how }
 }
 
 priv fn Parser.path(mut p: Parser) -> Path fails { Refused } {

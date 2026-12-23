@@ -1,5 +1,8 @@
 # Krótkie nazwy pól. Raz ustala je zespół, redaktor tylko z nich korzysta.
 alias cena: prices[0].amount
+# Schodki rozpoznajemy po kolejności; `?` znaczy: jeśli oferta ma taki schodek.
+alias cena_2: prices[?1].amount
+alias cena_3: prices[?2].amount
 alias jednostka: prices[0].suffix
 alias dopisek: prices[0].notice
 alias dla_czytnika: prices[0].accessibleText
@@ -13,7 +16,6 @@ alias telewizja: attributes[tv].value.booleanValue
 
 # Po czym rozpoznajemy elementy list.
 key attributes: attributeName
-key prices: prefix
 key descriptions: title
 key actions: text
 key stickers: text

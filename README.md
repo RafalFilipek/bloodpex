@@ -9,7 +9,7 @@ $święta
 love-24
   $święta
   cena: 99,99
-  prices[potem].amount = cena + 20
+  cena_2 = cena + 20
 
 +love-36 like love-24
   umowa: 36
@@ -33,7 +33,9 @@ love-24
 | `- pole` | usuń pole albo element listy |
 | `$nazwa` | lokalna wartość, obiekt albo zestaw zmian |
 | `@love-24.cena` | końcowa wartość z innej oferty, gdziekolwiek stoi w skrypcie |
-| `lista[nazwa]`, `[+nazwa]`, `[pole=wartość]`, `[0]`, `[*]` | element listy; `+` go utworzy |
+| `lista[0]`, `[nazwa]`, `[pole=wartość]`, `[*]` | element listy: numer liczony od 0, nazwa, pole albo wszystkie; brak elementu to błąd |
+| `lista[?1]`, `[?nazwa]` | zmień, jeśli jest; gdy nie ma go w żadnej ofercie, silnik ostrzega |
+| `lista[+1]`, `[+nazwa]` | zmień albo utwórz; numer musi być następny w kolejności |
 | `.pole` | pole obok zapisywanego |
 | `id \| cena \| hasło` | tabela: pusta komórka nie zmienia, `-` usuwa, `=` liczy |
 
@@ -44,7 +46,7 @@ Kolejność linii nie ma znaczenia (poza kolejnością dopisywania do list i now
 - **Wygrywa zapis bardziej szczegółowy:** `love-24`, potem `* if ...`, potem `*`. Linia wpisana wprost wygrywa z linią z zestawu `$nazwa`.
 - **Dwa równorzędne zapisy tego samego pola** to błąd z numerami obu linii. Kółko zależności też.
 - **`cena = cena - 10%`** czyta wartość spod spodu: z ogólniejszej reguły albo sprzed skryptu. Tak samo warunek na polu, które jego blok zmienia.
-- **Numery elementów** (`prices[1]`) są zawsze takie jak przed skryptem, także gdy skrypt coś usuwa.
+- **Numery, nazwy i `?`** zawsze dotyczą listy sprzed skryptu, także gdy skrypt coś usuwa, dopisuje albo zmienia nazwę. Element dopisany po nazwie nie ma jeszcze numeru.
 - **Usuwanie ofert** dzieje się na końcu, więc `+nowa like stara` i `-stara` razem zmieniają id.
 
 Zwykły tekst wpisany w pole sformatowane zamienia się w dokument Lexical (`**pogrubienie**`, ` / ` rozdziela akapity).

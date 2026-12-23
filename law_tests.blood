@@ -3,6 +3,7 @@ namespace impex
 // The laws of the engine, checked on random offers and random scripts by `pkg/verify`.
 // The JSON Patch reader below shares no code with the engine's writer, so agreement means something.
 
+@derive(Copy)
 priv struct Broken { at: u64 }
 
 /// Applies an RFC 6902 patch literally: `test`, `add`, `remove`, `replace`.
@@ -114,8 +115,11 @@ priv fn some_lines(mut t: std.Tape) -> Vec<str> {
     }
     if t.bool() { out.push(if t.bool() { "hasło: ${some_text(mut t)}" } else { "hasło: tylko {cena} zł" }) } else if t.pick(4) == 0 { out.push("- hasło") }
     if t.pick(3) == 0 { out.push("stickers += $$n") }
-    if t.pick(3) == 0 { out.push("- stickers[Hit]") }
+    if t.pick(3) == 0 { out.push("- stickers[?Hit]") }
     if t.pick(3) == 0 { out.push("prices[+p${t.pick(4)}].amount = cena + ${t.pick(9)}") }
+    if t.pick(4) == 0 { out.push("prices[?${t.pick(4)}].prefix: s${t.pick(9)}") }
+    if t.pick(6) == 0 { out.push("prices[+1].suffix: zł") }
+    if t.pick(5) == 0 { out.push("- prices[?2]") }
     if t.pick(4) == 0 { out.push("descriptions[+Router].description: Szybki **i cichy**") }
     if t.pick(4) == 0 { out.push("prices[*].accessibleText: {.amount} zł") }
     if out.len() == 0 { out.push("dopisek: rok") }
@@ -131,7 +135,7 @@ priv fn some_chunks(mut t: std.Tape) -> Vec<Chunk> {
     if t.bool() { out.push(Chunk { head: "+n1 like o${t.pick(2)}", lines: some_lines(mut t) }) }
     if t.pick(3) == 0 { out.push(Chunk { head: "+n2 like n1", lines: some_lines(mut t) }) }
     if t.pick(4) == 0 { out.push(Chunk { head: "-o${t.pick(4)}", lines: [] }) }
-    out.push(Chunk { head: "$$n", lines: ["text: Nowość".clone(), "icon: gift".clone()].to_vec() })
+    out.push(Chunk { head: "$$n", lines: ["text: Nowość", "icon: gift"].to_vec() })
     out
 }
 

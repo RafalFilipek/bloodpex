@@ -152,3 +152,38 @@ test "everyday edits: price, sticker, short text, promotion" {
     let promo = "+p like a\n  cena = @a.cena - 20\n  widoczna_od: 2027-01-01T00:00:00+01:00"
     assert after(promo, "/2/visibleFrom") == "\"2027-01-01T00:00:00+01:00\"" && after(promo, "/2/prices/0/amount") == "\"84,99\""
 }
+
+test "question mark edits an element only where there is one" {
+    let r = go("*\n  prices[?1].amount = .amount + 5")
+    assert r.ok && r.changes.len() == 1 && r.changes[0].id == "a" && r.idle.len() == 0
+    assert after("*\n  prices[?potem].amount: 7", "/0/prices/1/amount") == "\"7\""
+    assert after("*\n  prices[?prefix=potem].amount: 7", "/0/prices/1/amount") == "\"7\""
+    assert go("*\n  - prices[?1]").doc == go("a\n  - prices[1]").doc
+    let typo = go("*\n  prices[?potme].amount: 7")
+    assert typo.ok && typo.changes.len() == 0 && typo.idle.len() == 1 && typo.idle[0] == 2
+}
+
+test "plus with a number creates the next element" {
+    assert after("*\n  prices[+1].amount: 7", "/1/prices") == "[{\"amount\":\"50\"},{\"amount\":\"7\"}]"
+    assert after("b\n  prices[+2].amount: 9\n  prices[+1].amount: 7", "/1/prices/2/amount") == "\"9\""
+    assert after("b\n  prices[+2].amount: 9", "") == "2: `prices` ma 1 el., więc najpierw utwórz [+1]"
+    assert after("b\n  prices[+prefix=po roku].amount: 9", "/1/prices/1/prefix") == "\"po roku\""
+    assert go("b\n  prices[+1].amount: 7").repeatable
+}
+
+test "question mark asks about the list as it was before the script" {
+    let s = "*\n  prices[?1].amount = .amount + 5\nb\n  prices[+1].amount: 7"
+    assert after(s, "/0/prices/1/amount") == "\"134,99\"" && after(s, "/1/prices/1/amount") == "\"7\""
+    assert after("+c like a\n  prices[?1].amount: 8", "/2/prices/1/amount") == "\"8\""
+}
+
+test "names mean the list before the script, even when a line renames" {
+    let s = "a\n  prices[potem].prefix: dalej\n  prices[potem].amount: 7"
+    assert after(s, "/0/prices/1") == "{\"prefix\":\"dalej\",\"amount\":\"7\"}"
+    assert after("a\n  prices: [{\"amount\":\"1\"},{\"amount\":\"2\",\"prefix\":\"x\"}]\n  prices[x].amount: 3", "/0/prices/1/amount") == "\"3\""
+}
+
+test "an element appended by name has no number yet" {
+    assert after("a\n  stickers +: {\"text\":\"x\"}\n+c like a\n  stickers[0].icon: y", "").contains("wskaż go nazwą")
+    assert after("a\n  prices[+2].amount: 5\n+c like a\n  prices[2].amount: 6", "/2/prices/2/amount") == "\"6\""
+}

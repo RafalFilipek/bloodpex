@@ -20,7 +20,7 @@ priv fn meets(a: Seg, b: Seg) -> bool {
     if a is .Key(x) { return if b is .Key(y) { x == y } else { false } }
     if b is .Key(_) { return false }
     if a is .Every || b is .Every || a is .Match { .. } || b is .Match { .. } { return true }
-    if a is .At(x) { return if b is .At(y) { x == y } else { false } }
+    if a is .At { n: x, .. } { return if b is .At { n: y, .. } { x == y } else { false } }
     if a is .Named { key, .. } { if b is .Named { key: other, .. } { return key == other } }
     false
 }
@@ -51,7 +51,7 @@ priv fn up(a: Vec<Seg>) -> Vec<Seg> {
 
 priv fn pointer_of(a: Vec<Seg>) -> Option<str> {
     let out = ""
-    for s in a { match s { .Key(k) => out.push("/${escape(k)}"), .At(n) => out.push("/$n"), _ => return .None } }
+    for s in a { match s { .Key(k) => out.push("/${escape(k)}"), .At { n, .. } => out.push("/$n"), _ => return .None } }
     .Some(move out)
 }
 
@@ -76,10 +76,13 @@ pub fn World.settle(w: World, offer: std.json.Value, segs: Vec<Seg>) -> Vec<Seg>
         if here is .Some(at) {
             let hits: Vec<u64> = match s {
                 .Named { key, .. } => named(dig(offer, tokens(at), 0) ?? std.json.Value.Null, w.key_of(at), key),
-                .Match { field, want } => named(dig(offer, tokens(at), 0) ?? std.json.Value.Null, field, want),
+                .Match { field, want, .. } => named(dig(offer, tokens(at), 0) ?? std.json.Value.Null, field, want),
                 _ => [],
             }
-            if hits.len() == 1 { pinned = Seg.At(hits[0]) }
+            if hits.len() == 1 { pinned = Seg.At { n: hits[0], how: .Need } }
+            if s is .At { n, how } {
+                if how == .Need && n >= (dig(offer, tokens(at), 0) ?? std.json.Value.Null).len() { pinned = Seg.At { n, how: .Beyond } }
+            }
         }
         out.push(move pinned)
         here = pointer_of(out)
@@ -143,9 +146,7 @@ pub fn World.spread(w: World, l: Line, id: str, block: u64, layer: u64, depth: u
     let head: Vec<Seg> = []
     for s in segs {
         head.push(s.clone())
-        if s is .Named { make, .. } {
-            if make { out.push(Task { no: l.no, id: id.clone(), block, job: .Make { segs: head.clone() }, at: head.clone(), rank, guard, reads: [] }) }
-        }
+        if how_of(s) == .Make { out.push(Task { no: l.no, id: id.clone(), block, job: .Make { segs: head.clone() }, at: head.clone(), rank, guard, reads: [] }) }
     }
     out.push(Task { no: l.no, id: id.clone(), block, job: .Write { op: l.op.clone() }, at: move segs, rank, guard, reads: move reads })
 }
@@ -224,6 +225,27 @@ pub fn World.tasks(mut w: World) -> Vec<Task> fails { Refused } {
     out
 }
 
+/// Whether `segs` counts into the very list where `o` appends a named element, past its old end.
+/// Such a number must be looked up before the append, or it would find the newcomer.
+priv fn counts_past(segs: Vec<Seg>, o: Task) -> bool {
+    let end = o.at.len() - 1
+    if !(o.job is .Make { .. }) || o.at[end] is .At { .. } || segs.len() <= end { return false }
+    if !(segs[end] is .At { .. }) { return false }
+    let how = how_of(segs[end])
+    if how != .Beyond && how != .Make { return false }
+    for i in 0..end { if !meets(segs[i], o.at[i]) { return false } }
+    true
+}
+
+/// Whether both create numbered elements of one list and `a` has the lower number.
+priv fn lower_number(a: Task, b: Task) -> bool {
+    if !(a.job is .Make { .. }) || !(b.job is .Make { .. }) || a.at.len() != b.at.len() { return false }
+    let end = a.at.len() - 1
+    for i in 0..end { if !meets(a.at[i], b.at[i]) { return false } }
+    if a.at[end] is .At { n: x, .. } { if b.at[end] is .At { n: y, .. } { return x < y } }
+    false
+}
+
 /// For each task, the tasks that must run before it.
 priv fn before(tasks: Vec<Task>) -> Vec<Vec<u64>> fails { Refused } {
     let of: Map<str, Vec<u64>> = Map.new()
@@ -242,6 +264,8 @@ priv fn before(tasks: Vec<Task>) -> Vec<Vec<u64>> fails { Refused } {
         for k in mine {
             if k == i || judge || tasks[k].job is .Guard { .. } { continue }
             let o = tasks[k]
+            if o.job is .Make { .. } { if counts_past(t.at, o) { out[k].push(i); continue } }
+            if lower_number(o, t) { out[i].push(k); continue }
             if !overlaps(t.at, o.at) { continue }
             if goes_first(o, t) is .Some(yes) { if yes { out[i].push(k) }; continue }
             if o.job is .Make { .. } { continue }
@@ -254,7 +278,9 @@ priv fn before(tasks: Vec<Task>) -> Vec<Vec<u64>> fails { Refused } {
             let writers = of.lookup(r.id) ?? []
             for k in writers {
                 let o = tasks[k]
-                if k == i || o.job is .Guard { .. } || !overlaps(r.segs, o.at) { continue }
+                if k == i || o.job is .Guard { .. } { continue }
+                if o.job is .Make { .. } { if counts_past(r.segs, o) { out[k].push(i); continue } }
+                if !overlaps(r.segs, o.at) { continue }
                 if judge {
                     // A condition on a field its own block changes looks at the value underneath.
                     if o.guard == .Some(i) { continue }
@@ -297,6 +323,7 @@ priv fn visit(tasks: Vec<Task>, deps: Vec<Vec<u64>>, i: u64, mut state: Vec<u64>
 /// Runs the script as a sheet.
 pub fn World.run(mut w: World) fails { Refused } {
     let tasks = w.tasks()?
+    for o in w.doc { w.start.insert(plain(o.get_view("id") ?? std.json.Value.Null), o.clone()) }
     let deps = before(tasks)?
     let state: Vec<u64> = []
     for _t in tasks { state.push(0) }
@@ -315,6 +342,9 @@ pub fn World.run(mut w: World) fails { Refused } {
                 if base != "" && fresh.get_view("default") is .Some(_) { fresh = put(fresh, ["default"], 0, .Some(std.json.Value.Bool(false))) }
                 w.index.insert(t.id.clone(), w.doc.len())
                 w.born.insert(t.id.clone())
+                // A copy starts out as the offer it copies was before the script.
+                w.start.insert(t.id.clone(), with_id(w.start.lookup(base) ?? std.json.Value.Null, t.id))
+                w.loose.insert(t.id.clone(), w.loose.lookup(base) ?? [])
                 w.doc.push(move fresh)
                 w.touch(t.no, t.id, "")
             }
@@ -332,10 +362,11 @@ pub fn World.run(mut w: World) fails { Refused } {
             }
             .Write { op } => {
                 let offer = w.offer(t.id, t.no)?
+                let logged = w.log.len()
                 w.apply(mut offer, t.id, Line { no: t.no, op: op.clone() })?
                 w.store(t.id, offer)
                 // A new element has no number until now, so ask the log where the line wrote.
-                let place: Option<str> = if wide(t.at) > 0 { .None } else { .Some(pointer_of(t.at) ?? w.log[w.log.len() - 1].path.clone()) }
+                let place: Option<str> = if wide(t.at) > 0 || w.log.len() == logged { .None } else { .Some(pointer_of(t.at) ?? w.log[w.log.len() - 1].path.clone()) }
                 if place is .Some(to) { for r in t.reads { if pointer_of(r.segs) is .Some(from) {
                     w.links.push(Link { no: t.no, id: t.id.clone(), path: to.clone(), from_id: r.id.clone(), from_path: move from })
                 } } }

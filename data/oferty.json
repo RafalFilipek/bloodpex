@@ -30,6 +30,12 @@
         "amount": "129,99",
         "suffix": "zł/mies.",
         "notice": "po 24 miesiącach"
+      },
+      {
+        "prefix": "od 3. roku",
+        "amount": "139,99",
+        "suffix": "zł/mies.",
+        "notice": "po 36 miesiącach"
       }
     ],
     "descriptions": [
@@ -108,6 +114,12 @@
         "suffix": "zł/mies.",
         "notice": "przez 12 miesięcy",
         "accessibleText": "124,99 złotych miesięcznie przez 12 miesięcy"
+      },
+      {
+        "prefix": "potem",
+        "amount": "139,99",
+        "suffix": "zł/mies.",
+        "notice": "po 12 miesiącach"
       }
     ],
     "descriptions": [
