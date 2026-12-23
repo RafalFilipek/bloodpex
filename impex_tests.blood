@@ -43,7 +43,7 @@ test "a named set of lines applies to many offers" {
 }
 
 test "plus creates once and then updates" {
-    let s = "+c like a\n  cena: 10\n+c like a\n  cena: 20"
+    let s = "+c like a\n  cena: 20"
     let r = go(s)
     assert r.ok && r.repeatable && r.doc.len() == 3
     assert after(s, "/2/prices/0/amount") == "\"20\""
@@ -96,4 +96,41 @@ test "any text after a colon arrives unchanged and touches nothing else" (seed: 
     assert r.changes[0].new == .Some(std.json.Value.Str(want.clone()))
     let back = answer(Request { doc: r.doc.encode(), schema: SCHEMA.clone(), dictionary: DICT.clone(), script: "b\n  cena: 50" })
     assert back.doc.encode() == (json(DOC, "") ?? std.json.Value.Null).encode()
+}
+
+test "sheet: a formula sees the final value wherever it stands" {
+    assert after("b\n  cena = @a.cena + 1\na\n  cena: 10", "/1/prices/0/amount") == "\"11\""
+    assert after("*\n  hasło: od {cena}\n+c like b\n  cena: 7\nb\n  cena: 5", "/2/heroText") == "\"od 7\""
+    assert after("+c like b\nb\n  cena: 5", "/2/prices/0/amount") == "\"5\""
+}
+
+test "sheet: the more particular line wins, in any order" {
+    assert after("a\n  cena: 1\n*\n  cena: 2\n* if umowa = 24\n  cena: 3", "/0/prices/0/amount") == "\"1\""
+    assert after("* if umowa = 24\n  cena: 3\n*\n  cena: 2", "/0/prices/0/amount") == "\"3\""
+    assert after("$$s\n  cena: 9\na\n  cena: 1\n  $$s", "/0/prices/0/amount") == "\"1\""
+    assert after("a\n  cena = cena + 1\n*\n  cena: 2", "/0/prices/0/amount") == "\"3\""
+}
+
+test "sheet: contradictions and loops are refused with their lines" {
+    assert after("a\n  cena: 1\na\n  cena: 2", "") == "4: to samo pole oferty `a` ustawia już linia 2; zostaw jedną z nich"
+    assert after("a\n  cena = @b.cena\nb\n  cena = @a.cena", "").contains("w kółko, przez linie 2 → 4 → 2")
+    assert after("a\n  cena = prices[potem].amount\n  prices[potem].amount = cena + 1", "").contains("w kółko, przez linie 2 → 3 → 2")
+    assert after("-a\na\n  cena: 1", "") == "2: linia 1 usuwa ofertę `a`, a ta ją zmienia"
+}
+
+test "sheet: a condition may test the field it changes" {
+    assert after("* if cena > 100\n  cena = cena - 10%", "/0/prices/0/amount") == "\"94,49\""
+    assert after("* if cena > 100\n  cena = cena - 10%", "/1/prices/0/amount") == "\"50\""
+    assert after("* if cena > 100\n  hasło: Drogo\nb\n  cena: 200", "/1/heroText") == "\"Drogo\""
+}
+
+test "sheet: deleting keeps numbers and lets an offer be renamed" {
+    assert after("a\n  - prices[0]\n  prices[1].amount: 7", "/0/prices") == "[{\"prefix\":\"potem\",\"amount\":\"7\"}]"
+    assert after("-b\n+nowa like b", "/1/id") == "\"nowa\""
+    assert after("a\n  - prices[potem]\n  cena = prices[potem].amount", "").contains("nie ma `potem`")
+}
+
+test "sheet: links name what a formula is computed from" {
+    let r = go("b\n  cena = @a.cena + 1")
+    assert r.links.len() == 1 && r.links[0].from_id == "a" && r.links[0].from_path == "/prices/0/amount"
 }

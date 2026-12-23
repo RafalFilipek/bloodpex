@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8"><title>Skrypt zmian ofert</title>
-<meta name="claude:search" content="Interaktywny edytor zmian w ofertach: po lewej krótki skrypt, po prawej karty ofert, które zmieniają się na żywo. Kliknięcie ceny lub hasła na karcie dopisuje linię do skryptu. Pokazuje listę zmian, błędy z numerem linii i JSON Patch. Biało-kobaltowy układ narzędzia, alternatywa dla ImpEx.">
+<meta name="claude:search" content="Interaktywny edytor zmian w ofertach: po lewej krótki skrypt, po prawej karty ofert, które zmieniają się na żywo. Kliknięcie ceny lub hasła na karcie dopisuje linię do skryptu. Działa jak arkusz kalkulacyjny: kolejność linii nie ma znaczenia. Pokazuje listę zmian, błędy z numerem linii i JSON Patch. Biało-kobaltowy układ narzędzia, alternatywa dla ImpEx.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@600&display=swap">
 <style>
@@ -39,18 +39,19 @@ header h1{font-size:clamp(32px,4.4vw,44px)}header p{margin:0;max-width:56ch}
 .card ul{margin:0;padding-left:18px;font-size:15px}.card li small{display:block;color:var(--soft);font-size:14px}.card .act{margin-top:auto;font-weight:600;color:var(--link)}
 .card .ch{background:var(--new);box-shadow:0 0 0 3px var(--new);border-radius:2px}.was{text-decoration:line-through;color:var(--soft);font-size:14px;display:block}
 .edit{all:unset;cursor:text;border-bottom:1px dashed var(--soft)}.edit:focus-visible{outline:3px solid var(--link)}.edit:hover{border-bottom-color:var(--link);border-bottom-style:solid}
+.fx{display:block;font:14px/1.4 var(--mono);color:light-dark(#a1007a,#ff8fdc);overflow-wrap:anywhere}.card .src{outline:3px solid light-dark(#a1007a,#ff8fdc);outline-offset:3px;border-radius:2px}
 .card input{font:inherit;width:100%;border:2px solid var(--co);background:var(--bg);color:var(--ink);padding:4px;font-size:18px}
 .bar{justify-content:space-between;margin-bottom:12px}
 @media(max-width:820px){.work{grid-template-columns:minmax(0,1fr)}.ed{height:400px}}
 </style>
-<header class="band"><div class="in"><h1>Skrypt zmian ofert</h1><p>Napisz, co ma się zmienić, albo kliknij cenę lub hasło na karcie. Dane są przykładowe.</p></div></header>
+<header class="band"><div class="in"><h1>Skrypt zmian ofert</h1><p>Napisz, co ma się zmienić, albo kliknij wartość na karcie. Wpis od „=” to formuła, np. = @love-24.cena + 20. Dane są przykładowe.</p></div></header>
 <main class="band"><div class="in">
 <div class="pre" id="presets" aria-label="Przykłady"></div>
 <div class="work">
 <section aria-label="Skrypt"><div class="tabs" id="tabs"></div>
 <div class="ed"><div class="size"><pre id="hl" aria-hidden="true"></pre><textarea id="src" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Treść"></textarea></div></div>
 <p id="say" role="status">Uruchamiam silnik…</p></section>
-<section aria-label="Oferty"><div class="row bar"><div class="row"><button id="before" aria-pressed="false">Przed</button><button id="after" aria-pressed="true">Po zmianach</button></div>
+<section aria-label="Oferty"><div class="row bar"><div class="row"><button id="before" aria-pressed="false">Przed</button><button id="after" aria-pressed="true">Po zmianach</button><button id="mix">Przetasuj linie</button></div>
 <div class="row"><button id="commit" class="go">Zastosuj</button><button id="reset">Od nowa</button></div></div>
 <div class="cards" id="cards"></div></section>
 </div></div></main>
@@ -79,18 +80,20 @@ const PRE={'Święta':START.script,
 'Tabela':'id | cena | hasło | dopisek\n  love-24 | 94,99 | Hit | \n  love-12 | = @love-24.cena + 20 | |\n  +love-6 like love-12 | 134,99 | Na próbę | przez 6 miesięcy\n',
 'Warunek':'* if telewizja = true and cena > 120\n  hasło: Teraz z pakietem sportowym\n  stickers +: {"text":"Sport"}\n',
 'Rabat, który się kumuluje':'# Kliknij „Zastosuj” dwa razy i patrz na cenę\n*\n  cena = cena - 10%\n',
-'Literówka':'love-42\n  cena: 99,99\n'};
+'Literówka':'love-42\n  cena: 99,99\n',
+'Kółko':'love-24\n  cena = @love-12.cena - 20\nlove-12\n  cena = @love-24.cena + 20\n',
+'Sprzeczność':'love-24\n  cena: 99,99\n\nlove-24, love-12\n  cena: 89,99\n'};
 const RULES=[['Id wskazuje ofertę','Pod nim, z wcięciem, tylko to, co się zmienia.','love-24\n  cena: 99,99'],
 ['Dwukropek to tekst, równa się to wyliczenie','W tekście `{pole}` wstawia wartość.','hasło: Tylko {cena} zł\ncena = cena - 10%'],
 ['Plus znaczy: zmień albo utwórz','Bez plusa nieznane id jest błędem, więc literówka nie zrobi nowej oferty.','+love-36 like love-24\n  umowa: 36'],
 ['Minus usuwa','Pole, element listy albo całą ofertę.','love-12\n  - hasło\n-love-0'],
 ['Dolar to Twój lokalny obiekt','Raz jest wartością, raz zestawem zmian do użycia w wielu ofertach.','$święta\n  hasło: Hit na święta\n\nlove-24, love-12\n  $święta'],
-['Małpa czyta inną ofertę','Zapisujesz zależność, a nie przepisaną liczbę.','cena = @love-24.cena + 20'],
+['Małpa czyta inną ofertę','Zapisujesz zależność, a nie przepisaną liczbę. Kolejność linii nie ma znaczenia, bo silnik sam ustala, co policzyć najpierw.','cena = @love-24.cena + 20'],
 ['Nawias znajduje element po nazwie','Kolejność na liście przestaje mieć znaczenie. `[+nazwa]` go utworzy.','prices[potem].amount: 119,99\nstickers += $gwiazdka'],
-['Gwiazdka to wszystkie oferty','Można dodać warunek.','* if umowa = 24 and cena > 100\n  hasło: Hit']];
+['Gwiazdka to wszystkie oferty','Wygrywa zapis bardziej szczegółowy: konkretne id, potem warunek, na końcu sama gwiazdka.','* if umowa = 24 and cena > 100\n  hasło: Hit']];
 const TABS=[['script','Zmiany'],['dictionary','Słownik'],['doc','Oferty (JSON)']];
 let st={tab:'script',script:START.script,dictionary:START.dictionary,doc:START.doc},view='after',reply=null,lit=0,eng=null,timer=0;
-try{const s=localStorage.getItem('impex-script');if(s)st.script=s}catch{}
+try{const s=localStorage.getItem('impex-sheet');if(s)st.script=s}catch{}
 const clone=x=>JSON.parse(JSON.stringify(x)),enc=new TextEncoder,dec=new TextDecoder;
 
 async function boot(){const b=Uint8Array.from(atob(START.wasm),c=>c.charCodeAt(0));const {instance}=await WebAssembly.instantiate(b);eng=instance.exports;eng.__wasm_call_ctors?.()}
@@ -104,8 +107,10 @@ function paint(){const t=st[st.tab],bad=reply&&!reply.ok&&st.tab==='script'?repl
 const plain=v=>v==null?'':typeof v==='string'?v:typeof v==='object'?v.root?rich(v):v.text||v.title||v.amount||JSON.stringify(v):String(v);
 const rich=v=>{const out=[];(function w(n){if(n.text!=null)out.push(n.text);(n.children||[]).forEach(w)})(v.root);return out.join('')};
 
+const linked=(id,p)=>reply?.ok?reply.links.filter(l=>l.id===id&&l.path===p):[];
+function formula(id,p){const l=linked(id,p).pop();if(!l)return'';const t=st.script.split('\n')[l.no-1]||'';if(t.includes('|'))return'';const m=/^\s*[^:=]*?(?:\[[^\]]*\][^:=]*?)*\s*(=.*)$/.exec(t);return m?m[1].trim():''}
 function card(o,ch,cls){const hit=p=>ch.find(c=>c.path!==''&&(c.path===p||p.startsWith(c.path+'/')||c.path.startsWith(p+'/')));
- const f=(p,v,name)=>{const c=hit(p),t=v?esc(v):'<span class="t-c">dodaj hasło</span>';return (c&&c.path===p&&c.old!=null&&typeof c.old!=='object'?`<span class="was">${esc(plain(c.old))}</span>`:'')+(name&&view==='after'&&cls!=='gone'?`<button class="edit${c?' ch':''}" data-id="${esc(o.id)}" data-f="${esc(name)}" data-v="${esc(v||'')}" aria-label="Zmień: ${esc(name)}, ${esc(o.id)}">${t}</button>`:`<span${c?' class="ch"':''}>${v?t:''}</span>`)};
+ const f=(p,v,name)=>{const c=hit(p),fx=view==='after'?formula(o.id,p):'',at=`data-id="${esc(o.id)}" data-path="${p}"`,t=v?esc(v):'<span class="t-c">dodaj hasło</span>';return (c&&c.path===p&&c.old!=null&&typeof c.old!=='object'?`<span class="was">${esc(plain(c.old))}</span>`:'')+(name&&view==='after'&&cls!=='gone'?`<button class="edit${c?' ch':''}" ${at} data-f="${esc(name)}" data-v="${esc(fx||v||'')}" aria-label="Zmień: ${esc(name)}, ${esc(o.id)}">${t}</button>`:`<span ${at}${c?' class="ch"':''}>${v?t:''}</span>`)+(fx?`<span class="fx">${esc(fx)}</span>`:'')};
  const at=k=>{const i=(o.attributes||[]).findIndex(a=>a.attributeName===k);return i<0?'':f(`/attributes/${i}/value`,k==='umowa'?(o.attributes[i].value.stringValue==='0'?'bez umowy':o.attributes[i].value.stringValue+' mies.'):(o.attributes[i].value.booleanValue?'z telewizją':'bez telewizji'))};
  return `<article class="card ${cls||''}"><header><span>${esc(o.id)}</span><span>${cls==='fresh'?'nowa':cls==='gone'?'usunięta':''}</span></header>
  <div class="hero">${f('/heroText',o.heroText,'hasło')}</div>${(o.stickers||[]).length?`<div class="row">${o.stickers.map((s,i)=>`<span class="st">${esc(s.text)}</span>`).join('')}</div>`:''}
@@ -125,18 +130,16 @@ function draw(){let base=[];try{base=JSON.parse(st.doc)}catch{}
  const s=$('say');s.className=ok?'':'bad';s.textContent=!reply?'Uruchamiam silnik…':!ok?(reply.no?`Linia ${reply.no}: `:'')+reply.msg:!ch.length?'Nic do zmiany: oferty już tak wyglądają.':reply.repeatable?'Gotowe. Ponowne uruchomienie niczego nie zepsuje.':'Uwaga: ten skrypt liczy od obecnej wartości, więc drugie uruchomienie zmieni oferty jeszcze raz.';
  $('commit').disabled=!ok||!ch.length;paint()}
 async function run(){if(!eng)return;try{reply=ask(st.script)}catch(e){reply={ok:false,no:0,msg:'Silnik się zatrzymał na tym skrypcie. Popraw ostatnią zmianę.'};await boot()}
- try{localStorage.setItem('impex-script',st.script)}catch{}draw()}
+ try{localStorage.setItem('impex-sheet',st.script)}catch{}draw()}
 function show(){$('src').value=st[st.tab];$('tabs').innerHTML=TABS.map(([k,n])=>`<button id="tab-${k}" data-t="${k}" aria-pressed="${k===st.tab}">${n}</button>`).join('');paint()}
 function setScript(s){st.script=s;st.tab='script';lit=0;show();run()}
 
 /// Writes one card edit back into the script.
-function write(id,field,value){const line=`  ${field}: ${/^["[{]|[{]|^\s|\s$/.test(value)?JSON.stringify(value):value}`,L=st.script.replace(/\s+$/,'').split('\n');
+function write(id,field,value){const line=value.startsWith('=')?`  ${field} ${value}`:`  ${field}: ${/^["[{]/.test(value)?JSON.stringify(value):value}`,L=st.script.replace(/\s+$/,'').split('\n');
  const head=L.findIndex(l=>l.replace(/:\s*$/,'').trim()===id||(l.startsWith('+'+id)&&/^(\s|:|$)/.test(l.slice(id.length+1))&&!l.includes('|')));let out=[...L];
  if(head>=0){let e=head+1,at=-1;while(e<L.length&&(/^\s/.test(L[e])||L[e]===''))e++;while(e>head+1&&L[e-1]==='')e--;for(let i=head+1;i<e;i++)if(L[i].trim().startsWith(field)&&/^\s*[:=]/.test(L[i].trim().slice(field.length)))at=i;if(at>=0)out[at]=line;else out.splice(e,0,line)}
  else{const star=L.findIndex(l=>l.startsWith('*'));out.splice(star<0?L.length:star,0,...(star<0&&L.join('')?['']:[]),id,line,...(star<0?[]:['']))}
- let s=out.join('\n').replace(/^\n+/,'')+'\n';const r=ask(s),o=r.ok&&r.doc.find(x=>x.id===id);
- const got=o&&(field==='cena'?o.prices[0].amount:field==='hasło'?o.heroText:field==='dopisek'?o.prices[0].notice:value);
- if(r.ok&&got!==value)s=`${s}\n${id}\n${line}\n`;view='after';setScript(s);const n=st.script.split('\n').lastIndexOf(line)+1;lit=n;paint();seek(n)}
+ let s=out.join('\n').replace(/^\n+/,'')+'\n';view='after';setScript(s);const n=st.script.split('\n').lastIndexOf(line)+1;lit=n;paint();seek(n)}
 function seek(n){const b=document.querySelector('.ed');b.scrollTop=Math.max(0,n*24-b.clientHeight/2)}
 
 $('presets').innerHTML=Object.keys(PRE).map((k,i)=>`<button id="pre-${i}" data-p="${esc(k)}">${esc(k)}</button>`).join('');
@@ -146,6 +149,10 @@ $('tabs').onclick=e=>{const b=e.target.closest('button');if(b){st.tab=b.dataset.
 $('src').oninput=()=>{st[st.tab]=$('src').value;lit=0;paint();clearTimeout(timer);timer=setTimeout(run,120)};
 $('src').onkeydown=e=>{if(e.key==='Enter'){const a=$('src'),l=a.value.slice(0,a.selectionStart).split('\n').pop();const ind=/^\s+/.exec(l)?.[0]||(st.tab==='script'&&/^[^#\s]/.test(l)&&!/^-/.test(l)&&!/^\$\S+\s*[:=]/.test(l)?'  ':'');if(ind){e.preventDefault();document.execCommand('insertText',false,'\n'+ind)}}};
 $('before').onclick=()=>{view='before';draw()};$('after').onclick=()=>{view='after';draw()};
+$('mix').onclick=()=>{const L=st.script.split('\n'),B=[];for(const l of L){if(!l.trim())continue;if(/^\s/.test(l)&&B.length)B[B.length-1].push(l);else B.push([l])}
+ const mix=a=>{for(let i=a.length-1;i>0;i--){const k=Math.floor(Math.random()*(i+1));[a[i],a[k]]=[a[k],a[i]]}return a};setScript(mix(B.map(b=>[b[0],...mix(b.slice(1))].join('\n'))).join('\n\n')+'\n')};
+const trace=e=>{document.querySelectorAll('.src').forEach(x=>x.classList.remove('src'));const b=e.type==='focusin'||e.type==='pointerover'?e.target.closest('[data-path]'):null;if(b)for(const l of linked(b.dataset.id,b.dataset.path))document.querySelector(`[data-id="${CSS.escape(l.from_id)}"][data-path="${l.from_path}"]`)?.classList.add('src')};
+for(const t of ['pointerover','pointerout','focusin','focusout'])$('cards').addEventListener(t,trace);
 $('commit').onclick=()=>{if(reply?.ok){st.doc=JSON.stringify(reply.doc,null,2);show();run()}};
 $('reset').onclick=()=>{st.doc=START.doc;st.dictionary=START.dictionary;setScript(START.script)};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('patch').textContent);$('copy').textContent='Skopiowano'}catch{$('copy').textContent='Zaznacz tekst niżej'}setTimeout(()=>$('copy').textContent='Kopiuj JSON Patch',1600)};

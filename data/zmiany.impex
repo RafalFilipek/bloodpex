@@ -6,6 +6,9 @@ $święta
   hasło: Hit na święta
   stickers += $gwiazdka
 
+*
+  dla_czytnika: {cena} złotych miesięcznie {dopisek}
+
 love-24
   $święta
   cena: 99,99
@@ -20,6 +23,3 @@ love-12
   cena = @love-24.cena - 10%
   dopisek: przez 36 miesięcy
   - default
-
-*
-  dla_czytnika: {cena} złotych miesięcznie {dopisek}

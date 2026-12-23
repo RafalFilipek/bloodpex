@@ -32,10 +32,20 @@ love-24
 | `lista += $obiekt` | dopisz; element o tej samej nazwie zostanie zaktualizowany |
 | `- pole` | usuń pole albo element listy |
 | `$nazwa` | lokalna wartość, obiekt albo zestaw zmian |
-| `@love-24.cena` | wartość z innej oferty, z uwzględnieniem wyższych linii skryptu |
+| `@love-24.cena` | końcowa wartość z innej oferty, gdziekolwiek stoi w skrypcie |
 | `lista[nazwa]`, `[+nazwa]`, `[pole=wartość]`, `[0]`, `[*]` | element listy; `+` go utworzy |
 | `.pole` | pole obok zapisywanego |
 | `id \| cena \| hasło` | tabela: pusta komórka nie zmienia, `-` usuwa, `=` liczy |
+
+## Arkusz, nie lista kroków
+
+Kolejność linii nie ma znaczenia (poza kolejnością dopisywania do list i nowych ofert). Silnik układa obliczenia według zależności.
+
+- **Wygrywa zapis bardziej szczegółowy:** `love-24`, potem `* if ...`, potem `*`. Linia wpisana wprost wygrywa z linią z zestawu `$nazwa`.
+- **Dwa równorzędne zapisy tego samego pola** to błąd z numerami obu linii. Kółko zależności też.
+- **`cena = cena - 10%`** czyta wartość spod spodu: z ogólniejszej reguły albo sprzed skryptu. Tak samo warunek na polu, które jego blok zmienia.
+- **Numery elementów** (`prices[1]`) są zawsze takie jak przed skryptem, także gdy skrypt coś usuwa.
+- **Usuwanie ofert** dzieje się na końcu, więc `+nowa like stara` i `-stara` razem zmieniają id.
 
 Zwykły tekst wpisany w pole sformatowane zamienia się w dokument Lexical (`**pogrubienie**`, ` / ` rozdziela akapity).
 Krótkie nazwy (`cena`) i klucze list są w `data/slownik.impex`.
@@ -53,7 +63,8 @@ Strona: `web/index.html` przez dowolny serwer plików, np. `npx serve web`. Po z
 ## Pliki
 
 - `script.blood`: język
-- `engine.blood`: wykonanie, porównanie, JSON Patch
+- `plan.blood`: arkusz, czyli zależności, pierwszeństwo i kolejność obliczeń
+- `engine.blood`: odczyt i zapis pól, porównanie, JSON Patch
 - `schema.blood`: typy i walidacja (podzbiór JSON Schema, bez `format`)
 - `main.blood`: CLI i wejście dla przeglądarki
 - `impex_tests.blood`: przykłady; `law_tests.blood`: prawa silnika na losowych ofertach i skryptach (`pkg/verify`)

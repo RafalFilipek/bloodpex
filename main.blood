@@ -12,6 +12,7 @@ pub struct Reply {
     pub msg: str = "",
     pub repeatable: bool = true,
     pub changes: Vec<Change> = [],
+    pub links: Vec<Link> = [],
     pub patch: std.json.Value = std.json.Value.Null,
     pub doc: std.json.Value = std.json.Value.Null,
 }
@@ -27,7 +28,7 @@ pub fn answer(r: Request) -> Reply {
         try { parse(r.dictionary, mut s)? } catch { Refused { no, msg } => fail Refused { no: 0, msg: "słownik, linia $no: $msg" } }
         parse(r.script, mut s)?
         let done = run_script(json(r.doc, "oferty")?, json(r.schema, "schemat")?, s)?
-        Reply { ok: true, repeatable: done.repeatable, changes: move done.changes, patch: move done.patch, doc: move done.doc }
+        Reply { ok: true, repeatable: done.repeatable, changes: move done.changes, links: move done.links, patch: move done.patch, doc: move done.doc }
     } catch { Refused { no, msg } => Reply { ok: false, no, msg } }
 }
 

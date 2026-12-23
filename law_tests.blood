@@ -81,7 +81,7 @@ priv fn some_text(mut t: std.Tape) -> str { choose(mut t, ["Hit", "10,50", "a/b~
 
 priv fn some_offers(mut t: std.Tape) -> str {
     let out = "["
-    for i in 0..t.pick(3) + 2 {
+    for i in 0..t.pick(2) + 3 {
         if i > 0 { out.push(",") }
         out.push("{\"id\":\"o$i\",\"prices\":[")
         for k in 0..t.pick(3) + 1 {
@@ -90,7 +90,7 @@ priv fn some_offers(mut t: std.Tape) -> str {
         }
         out.push("]")
         if t.bool() { out.push(",\"heroText\":${std.json.encode(some_text(mut t))}") }
-        if t.bool() { out.push(",\"stickers\":[{\"text\":\"Nowość\"},{\"text\":\"Hit\"}]") }
+        if t.pick(8) > 0 { out.push(",\"stickers\":[{\"text\":\"Nowość\"},{\"text\":\"Hit\"}]") }
         if t.bool() { out.push(",\"descriptions\":[{\"title\":\"Router\"}]") }
         out.push("}")
     }
@@ -98,28 +98,81 @@ priv fn some_offers(mut t: std.Tape) -> str {
     out
 }
 
-/// A script of one to six blocks over ids that may or may not exist.
-priv fn some_script(mut t: std.Tape) -> str {
-    let out = "$$n\n  text: Nowość\n  icon: gift\n"
-    for _b in 0..t.pick(6) + 1 {
-        let id = "o${t.pick(5)}"
-        out.push(match t.pick(5) { 0 => "*\n", 1 => "+n${t.pick(3)} like o${t.pick(2)}\n", 2 => "+$id like o0\n", 3 => "-$id\n", _ => "o${t.pick(2)}\n" })
-        if out.ends_with("-$id\n") { continue }
-        for _l in 0..t.pick(4) + 1 {
-            out.push(match t.pick(9) {
-                0 => "  cena: ${t.pick(300)},${t.pick(90) + 10}\n",
-                1 => "  cena = cena + ${t.pick(50)}\n",
-                2 => "  cena = @o1.cena + 1%\n",
-                3 => "  hasło: ${some_text(mut t)}\n",
-                4 => "  stickers += $$n\n",
-                5 => "  - hasło\n",
-                6 => "  prices[+p${t.pick(4)}].amount: ${t.pick(99)}\n",
-                7 => "  descriptions[+Router].description: Szybki **i cichy**\n",
-                _ => "  prices[*].accessibleText: {.amount} zł\n",
-            })
-        }
+/// A block: its header and its lines.
+priv struct Chunk { head: str, lines: Vec<str> }
+
+/// Each field at most once, so blocks contradict each other only now and then.
+priv fn some_lines(mut t: std.Tape) -> Vec<str> {
+    let out: Vec<str> = []
+    if t.bool() {
+        out.push(match t.pick(4) {
+            0 => "cena: ${t.pick(300)},${t.pick(90) + 10}",
+            1 => "cena = cena + ${t.pick(50)}",
+            2 => "cena = @o1.cena + 1%",
+            _ => "cena = @o0.cena + 5",
+        })
+    }
+    if t.bool() { out.push(if t.bool() { "hasło: ${some_text(mut t)}" } else { "hasło: tylko {cena} zł" }) } else if t.pick(4) == 0 { out.push("- hasło") }
+    if t.pick(3) == 0 { out.push("stickers += $$n") }
+    if t.pick(3) == 0 { out.push("- stickers[Hit]") }
+    if t.pick(3) == 0 { out.push("prices[+p${t.pick(4)}].amount = cena + ${t.pick(9)}") }
+    if t.pick(4) == 0 { out.push("descriptions[+Router].description: Szybki **i cichy**") }
+    if t.pick(4) == 0 { out.push("prices[*].accessibleText: {.amount} zł") }
+    if out.len() == 0 { out.push("dopisek: rok") }
+    out
+}
+
+/// Blocks over ids that may or may not exist.
+priv fn some_chunks(mut t: std.Tape) -> Vec<Chunk> {
+    let out: Vec<Chunk> = []
+    if t.bool() { out.push(Chunk { head: "*", lines: some_lines(mut t) }) }
+    if t.pick(3) == 0 { out.push(Chunk { head: "* if cena > ${t.pick(100)}", lines: some_lines(mut t) }) }
+    for i in 0..3u64 { if t.bool() { out.push(Chunk { head: "o$i", lines: some_lines(mut t) }) } }
+    if t.bool() { out.push(Chunk { head: "+n1 like o${t.pick(2)}", lines: some_lines(mut t) }) }
+    if t.pick(3) == 0 { out.push(Chunk { head: "+n2 like n1", lines: some_lines(mut t) }) }
+    if t.pick(4) == 0 { out.push(Chunk { head: "-o${t.pick(4)}", lines: [] }) }
+    out.push(Chunk { head: "$$n", lines: ["text: Nowość".clone(), "icon: gift".clone()].to_vec() })
+    out
+}
+
+priv fn written(chunks: Vec<Chunk>) -> str {
+    let out = ""
+    for c in chunks { out.push("${c.head}\n"); for l in c.lines { out.push("  $l\n") } }
+    out
+}
+
+priv fn some_script(mut t: std.Tape) -> str { written(some_chunks(mut t)) }
+
+priv fn shuffled<T: std.Clone>(v: Vec<T>, mut t: std.Tape) -> Vec<T> {
+    let left = v.clone()
+    let out: Vec<T> = []
+    while left.len() > 0 {
+        let k = t.pick(left.len())
+        out.push(left[k].clone())
+        let _ = left.remove(k) ?? left[0].clone()
     }
     out
+}
+
+/// `v` with every list sorted too: the order lines are written in only orders what they append.
+priv fn unordered(v: std.json.Value) -> std.json.Value {
+    match v {
+        .List { items } => {
+            let texts: Vec<str> = []
+            for k in 0..items.len() { texts.push(unordered(items.get(k)).encode()) }
+            texts.sort()
+            std.json.Value.Str(std.text.join(texts, "\n"))
+        }
+        .Object { keys, .. } => {
+            let names: Vec<str> = []
+            for k in 0..keys.len() { names.push(keys.get(k).clone()) }
+            names.sort()
+            let out = std.json.object()
+            for n in names { out.push(n, unordered(v.get_view(n) ?? std.json.Value.Null)) }
+            out.finish()
+        }
+        _ => v.clone(),
+    }
 }
 
 priv fn play(doc: str, script: str) -> Reply {
@@ -181,4 +234,16 @@ test "random scripts are mostly accepted, so the laws are not vacuous" {
         if r.ok && r.changes.len() > 0 { good += 1 }
     }
     assert good > 40
+}
+
+test "law: shuffling blocks and lines changes nothing" {
+    verify.property(seed: 5, trials: 2000) { mut t =>
+        let doc = some_offers(mut t)
+        let chunks = some_chunks(mut t)
+        let mixed: Vec<Chunk> = []
+        for c in shuffled(chunks, mut t) { mixed.push(Chunk { head: c.head.clone(), lines: shuffled(c.lines, mut t) }) }
+        let a = play(doc, written(chunks))
+        let b = play(doc, written(mixed))
+        a.ok == b.ok && unordered(a.doc) == unordered(b.doc)
+    }
 }

@@ -1,0 +1,361 @@
+namespace impex
+
+// The sheet: a script is a set of cells, not a list of steps. Every line becomes a task that
+// writes some place and reads others; tasks run in the order their places depend on each other.
+
+/// What a task does. `Make` creates an element marked `[+name]`; `Guard` tests a block's condition.
+pub enum Job { Create { base: str }, Make { segs: Vec<Seg> }, Guard { conds: Vec<Cond> }, Write { op: Op } }
+
+/// A place in an offer, with list elements that already exist pinned to their number.
+pub struct Spot { id: str, segs: Vec<Seg> }
+
+pub struct Task { no: u64, id: str, block: u64, job: Job, at: Vec<Seg>, rank: u64, guard: Option<u64>, reads: Vec<Spot> }
+
+/// A computed field and one place it is computed from.
+@derive(std.Json)
+pub struct Link { pub no: u64, pub id: str, pub path: str, pub from_id: str, pub from_path: str }
+
+/// Whether two steps can mean the same element.
+priv fn meets(a: Seg, b: Seg) -> bool {
+    if a is .Key(x) { return if b is .Key(y) { x == y } else { false } }
+    if b is .Key(_) { return false }
+    if a is .Every || b is .Every || a is .Match { .. } || b is .Match { .. } { return true }
+    if a is .At(x) { return if b is .At(y) { x == y } else { false } }
+    if a is .Named { key, .. } { if b is .Named { key: other, .. } { return key == other } }
+    false
+}
+
+/// Whether one place holds, or is, the other.
+priv fn overlaps(a: Vec<Seg>, b: Vec<Seg>) -> bool {
+    for i in 0..std.num.min<u64>(a.len(), b.len()) { if !meets(a[i], b[i]) { return false } }
+    true
+}
+
+priv fn wide(a: Vec<Seg>) -> u64 {
+    let n: u64 = 0
+    for s in a { if s is .Every { n += 1 } }
+    n
+}
+
+priv fn joined(a: Vec<Seg>, b: Vec<Seg>) -> Vec<Seg> {
+    let out = a.clone()
+    for s in b { out.push(s.clone()) }
+    out
+}
+
+priv fn up(a: Vec<Seg>) -> Vec<Seg> {
+    let out: Vec<Seg> = []
+    if a.len() > 0 { for i in 0..a.len() - 1 { out.push(a[i].clone()) } }
+    out
+}
+
+priv fn pointer_of(a: Vec<Seg>) -> Option<str> {
+    let out = ""
+    for s in a { match s { .Key(k) => out.push("/${escape(k)}"), .At(n) => out.push("/$n"), _ => return .None } }
+    .Some(move out)
+}
+
+/// The offer `id` starts from: itself, or for a new one the offer it copies.
+pub fn World.origin(w: World, id: str, bases: Map<str, str>) -> std.json.Value {
+    let at = id.clone()
+    for _i in 0..64u64 {
+        if w.index.lookup(at) is .Some(i) { if i < w.doc.len() { return w.doc[i].clone() } }
+        let next = bases.lookup(at) ?? ""
+        if next == "" { break }
+        at = move next
+    }
+    std.json.Value.Null
+}
+
+/// Pins named elements to the number they have before the script; new ones keep their name.
+pub fn World.settle(w: World, offer: std.json.Value, segs: Vec<Seg>) -> Vec<Seg> {
+    let out: Vec<Seg> = []
+    let here: Option<str> = .Some("")
+    for s in segs {
+        let pinned = s.clone()
+        if here is .Some(at) {
+            let hits: Vec<u64> = match s {
+                .Named { key, .. } => named(dig(offer, tokens(at), 0) ?? std.json.Value.Null, w.key_of(at), key),
+                .Match { field, want } => named(dig(offer, tokens(at), 0) ?? std.json.Value.Null, field, want),
+                _ => [],
+            }
+            if hits.len() == 1 { pinned = Seg.At(hits[0]) }
+        }
+        out.push(move pinned)
+        here = pointer_of(out)
+    }
+    out
+}
+
+/// Collects every place a right side reads when it is written at `dest` of offer `id`.
+pub fn World.reads(w: World, r: Rhs, id: str, dest: Vec<Seg>, depth: u64, mut out: Vec<Spot>) {
+    match r {
+        .Exact(_) => (),
+        .Calc(sum) => w.reads_sum(sum, id, dest, depth, mut out)
+        .Parts(parts) => for p in parts { if p is .Hole(sum) { w.reads_sum(sum, id, dest, depth, mut out) } }
+    }
+}
+
+pub fn World.reads_sum(w: World, s: Sum, id: str, dest: Vec<Seg>, depth: u64, mut out: Vec<Spot>) {
+    w.reads_term(s.first, id, dest, depth, mut out)
+    for r in s.rest { w.reads_term(r.1, id, dest, depth, mut out) }
+}
+
+pub fn World.reads_term(w: World, t: Term, id: str, dest: Vec<Seg>, depth: u64, mut out: Vec<Spot>) {
+    match t {
+        .Lit(_) | .Percent(_) => (),
+        .Own(p) => out.push(Spot { id: id.clone(), segs: if p.near { joined(up(dest), p.segs) } else { w.segs(p) } })
+        .Other { id: other, path } => out.push(Spot { id: other.clone(), segs: w.segs(path) })
+        .Local { name, .. } => w.reads_local(name, id, dest, depth + 1, mut out)
+    }
+}
+
+pub fn World.reads_local(w: World, name: str, id: str, dest: Vec<Seg>, depth: u64, mut out: Vec<Spot>) {
+    if depth > 12 { return }
+    if w.script.locals.lookup(name) is .Some(lines) {
+        for l in lines {
+            if l.op is .Set { path, to } { w.reads(to, id, joined(dest, path.segs), depth, mut out) }
+            if l.op is .Use(other) { w.reads_local(other, id, dest, depth + 1, mut out) }
+        }
+    }
+}
+
+/// Adds the tasks of one line for one offer; a named set brings its own lines, one level weaker.
+pub fn World.spread(w: World, l: Line, id: str, block: u64, layer: u64, depth: u64, guard: Option<u64>, mut out: Vec<Task>) fails { Refused } {
+    if l.op is .Use(name) {
+        if depth > 12 { fail Refused { no: l.no, msg: "`$$$name` używa w kółko samego siebie" } }
+        let .Some(lines) = w.script.locals.lookup(name) else { fail Refused { no: l.no, msg: "nie ma zestawu `$$$name`" } }
+        for inner in lines {
+            if inner.op is .Set { path, .. } { if path.segs.len() == 0 { fail Refused { no: l.no, msg: "`$$$name` to pojedyncza wartość; użyj jej po `=`" } } }
+            w.spread(inner, id, block, layer, depth + 1, guard, mut out)?
+        }
+        return
+    }
+    let reads: Vec<Spot> = []
+    let segs: Vec<Seg> = []
+    match l.op {
+        .Set { path, to } => { segs = w.segs(path); w.reads(to, id, segs, 0, mut reads) }
+        .Add { path, to } => { segs = w.segs(path); segs.push(.Every); w.reads(to, id, segs, 0, mut reads) }
+        .Drop(path) => segs = w.segs(path)
+        .Use(_) => ()
+    }
+    let rank = layer * 16 + 15 - depth
+    let head: Vec<Seg> = []
+    for s in segs {
+        head.push(s.clone())
+        if s is .Named { make, .. } {
+            if make { out.push(Task { no: l.no, id: id.clone(), block, job: .Make { segs: head.clone() }, at: head.clone(), rank, guard, reads: [] }) }
+        }
+    }
+    out.push(Task { no: l.no, id: id.clone(), block, job: .Write { op: l.op.clone() }, at: move segs, rank, guard, reads: move reads })
+}
+
+priv fn is_add(t: Task) -> bool { if t.job is .Write { op } { op is .Add { .. } } else { false } }
+
+/// Of two tasks writing overlapping places of one offer, whether `a` goes first: the wider place
+/// first, then the more general rule, so the more particular line has the last word.
+priv fn goes_first(a: Task, b: Task) -> Option<bool> {
+    let made = a.job is .Make { .. }
+    if made && b.job is .Make { .. } { return if a.at.len() == b.at.len() { .None } else { .Some(a.at.len() < b.at.len()) } }
+    if made && a.at.len() <= b.at.len() { return .Some(true) }
+    if b.job is .Make { .. } && b.at.len() <= a.at.len() { return .Some(false) }
+    if a.at.len() != b.at.len() { return .Some(a.at.len() < b.at.len()) }
+    if a.rank != b.rank { return .Some(a.rank < b.rank) }
+    if wide(a.at) != wide(b.at) { return .Some(wide(a.at) > wide(b.at)) }
+    .None
+}
+
+/// Every task of the script. Conditions and new offers become tasks of their own.
+pub fn World.tasks(mut w: World) -> Vec<Task> fails { Refused } {
+    let out: Vec<Task> = []
+    let bases: Map<str, str> = Map.new()
+    let ids: Vec<str> = []
+    for o in w.doc { ids.push(plain(o.get_view("id") ?? std.json.Value.Null)) }
+    let gone: Map<str, u64> = Map.new()
+    for b in w.script.blocks {
+        for who in b.who {
+            if who is .One { id, make, base } {
+                if make && !w.index.contains(id) && !bases.contains(id) { ids.push(id.clone()) }
+                if make && !w.index.contains(id) {
+                    let had = bases.lookup(id) ?? ""
+                    if had != "" && base != "" && had != base { fail Refused { no: b.no, msg: "`$id` ma powstać z dwóch różnych ofert: `$had` i `$base`" } }
+                    if had == "" { bases.insert(id.clone(), base.clone()) }
+                }
+            }
+            if who is .Gone(id) { gone.insert(id.clone(), b.no) }
+        }
+    }
+    let made: Set<str> = Set.new()
+    for bi in 0..w.script.blocks.len() {
+        let b = w.script.blocks[bi].clone()
+        for who in b.who {
+            match who {
+                .Gone(id) => if b.lines.len() > 0 { fail Refused { no: b.no, msg: "`-$id` usuwa ofertę, więc nie może mieć pól" } }
+                .One { id, .. } => {
+                    if gone.lookup(id) is .Some(no) { fail Refused { no: b.no, msg: "linia $no usuwa ofertę `$id`, a ta ją zmienia" } }
+                    if bases.lookup(id) is .Some(base) {
+                        if made.insert(id.clone()) {
+                            if base != "" && !bases.contains(base) { let _ = w.offer(base, b.no)? }
+                            let reads: Vec<Spot> = []
+                            if base != "" { reads.push(Spot { id: base.clone(), segs: [] }) }
+                            out.push(Task { no: b.no, id: id.clone(), block: bi, job: .Create { base: move base }, at: [], rank: 0, guard: .None, reads: move reads })
+                        }
+                    } else { let _ = w.offer(id, b.no)? }
+                    for l in b.lines { w.spread(l, id, bi, 2, 0, .None, mut out)? }
+                }
+                .All(conds) => for id in ids {
+                    let guard: Option<u64> = .None
+                    if conds.len() > 0 {
+                        guard = .Some(out.len())
+                        let reads: Vec<Spot> = []
+                        for c in conds { reads.push(Spot { id: id.clone(), segs: w.segs(c.path) }) }
+                        out.push(Task { no: b.no, id: id.clone(), block: bi, job: .Guard { conds: conds.clone() }, at: [], rank: 16, guard: .None, reads: move reads })
+                    }
+                    for l in b.lines { w.spread(l, id, bi, if conds.len() > 0 { 1 } else { 0 }, 0, guard, mut out)? }
+                }
+            }
+        }
+    }
+    for t in mut out {
+        let here = w.origin(t.id, bases)
+        t.at = w.settle(here, t.at)
+        for r in mut t.reads { r.segs = if r.id == t.id { w.settle(here, r.segs) } else { w.settle(w.origin(r.id, bases), r.segs) } }
+    }
+    out
+}
+
+/// For each task, the tasks that must run before it.
+priv fn before(tasks: Vec<Task>) -> Vec<Vec<u64>> fails { Refused } {
+    let of: Map<str, Vec<u64>> = Map.new()
+    let out: Vec<Vec<u64>> = []
+    for i in 0..tasks.len() {
+        let list = of.lookup(tasks[i].id) ?? []
+        list.push(i)
+        of.insert(tasks[i].id.clone(), move list)
+        out.push([])
+    }
+    for i in 0..tasks.len() {
+        let t = tasks[i]
+        let judge = t.job is .Guard { .. }
+        if t.guard is .Some(g) { out[i].push(g) }
+        let mine = of.lookup(t.id) ?? []
+        for k in mine {
+            if k == i || judge || tasks[k].job is .Guard { .. } { continue }
+            let o = tasks[k]
+            if !overlaps(t.at, o.at) { continue }
+            if goes_first(o, t) is .Some(yes) { if yes { out[i].push(k) }; continue }
+            if o.job is .Make { .. } { continue }
+            if is_add(o) && is_add(t) { if k < i { out[i].push(k) }; continue }
+            let first = std.num.min<u64>(o.no, t.no)
+            let second = std.num.max<u64>(o.no, t.no)
+            fail Refused { no: second, msg: if first == second { "ta linia ustawia to samo pole oferty `${t.id}` dwa razy" } else { "to samo pole oferty `${t.id}` ustawia już linia $first; zostaw jedną z nich" } }
+        }
+        for r in t.reads {
+            let writers = of.lookup(r.id) ?? []
+            for k in writers {
+                let o = tasks[k]
+                if k == i || o.job is .Guard { .. } || !overlaps(r.segs, o.at) { continue }
+                if judge {
+                    // A condition on a field its own block changes looks at the value underneath.
+                    if o.guard == .Some(i) { continue }
+                    let own = false
+                    for m in mine { if tasks[m].guard == .Some(i) && overlaps(r.segs, tasks[m].at) { own = true } }
+                    if own && o.rank >= t.rank && !(o.job is .Create { .. }) { continue }
+                } else if r.id == t.id && overlaps(r.segs, t.at) {
+                    // `cena = cena - 10%` reads the value underneath, not itself.
+                    if (goes_first(o, t) ?? false) == false { continue }
+                }
+                out[i].push(k)
+            }
+        }
+    }
+    out
+}
+
+/// Depth-first ordering; `state` is 0 new, 1 open, 2 done, and `trail` names a loop when one closes.
+priv fn visit(tasks: Vec<Task>, deps: Vec<Vec<u64>>, i: u64, mut state: Vec<u64>, mut trail: Vec<u64>, mut order: Vec<u64>) fails { Refused } {
+    if state[i] == 2 { return }
+    if state[i] == 1 {
+        let names: Vec<str> = []
+        let on = false
+        let last: u64 = 0
+        for k in trail {
+            if k == i { on = true }
+            if on && tasks[k].no != last { last = tasks[k].no; names.push("${tasks[k].no}") }
+        }
+        if tasks[i].no != last || names.len() == 1 { names.push("${tasks[i].no}") }
+        fail Refused { no: tasks[i].no, msg: "wartości zależą od siebie w kółko, przez linie ${std.text.join(names, " → ")}" }
+    }
+    state[i] = 1
+    trail.push(i)
+    for d in deps[i] { visit(tasks, deps, d, mut state, mut trail, mut order)? }
+    let _ = trail.pop() ?? 0
+    state[i] = 2
+    order.push(i)
+}
+
+/// Runs the script as a sheet.
+pub fn World.run(mut w: World) fails { Refused } {
+    let tasks = w.tasks()?
+    let deps = before(tasks)?
+    let state: Vec<u64> = []
+    for _t in tasks { state.push(0) }
+    let order: Vec<u64> = []
+    let trail: Vec<u64> = []
+    for i in 0..tasks.len() { visit(tasks, deps, i, mut state, mut trail, mut order)? }
+    let open: Set<u64> = Set.new()
+    let judged: Map<u64, bool> = Map.new()
+    for i in order {
+        let t = tasks[i]
+        if t.guard is .Some(g) { if !open.contains(g) { continue } }
+        match t.job {
+            .Create { base } => {
+                let fresh = with_id(if base == "" { std.json.Value.Null } else { w.offer(base, t.no)? }, t.id)
+                // At most one offer per group is preselected, so a copy never is.
+                if base != "" && fresh.get_view("default") is .Some(_) { fresh = put(fresh, ["default"], 0, .Some(std.json.Value.Bool(false))) }
+                w.index.insert(t.id.clone(), w.doc.len())
+                w.born.insert(t.id.clone())
+                w.doc.push(move fresh)
+                w.touch(t.no, t.id, "")
+            }
+            .Guard { conds } => {
+                let offer = w.offer(t.id, t.no)?
+                let ok = true
+                for c in conds { if !w.holds(offer, c) { ok = false } }
+                if ok { open.insert(i) }
+                judged.insert(t.block, ok || (judged.lookup(t.block) ?? false))
+            }
+            .Make { segs } => {
+                let offer = w.offer(t.id, t.no)?
+                w.grow(mut offer, t.id, segs, t.no)?
+                w.store(t.id, offer)
+            }
+            .Write { op } => {
+                let offer = w.offer(t.id, t.no)?
+                w.apply(mut offer, t.id, Line { no: t.no, op: op.clone() })?
+                w.store(t.id, offer)
+                if pointer_of(t.at) is .Some(to) { for r in t.reads { if pointer_of(r.segs) is .Some(from) {
+                    w.links.push(Link { no: t.no, id: t.id.clone(), path: to.clone(), from_id: r.id.clone(), from_path: move from })
+                } } }
+            }
+        }
+    }
+    for bi in 0..w.script.blocks.len() {
+        if judged.lookup(bi) == .Some(false) { fail Refused { no: w.script.blocks[bi].no, msg: "żadna oferta nie spełnia tego warunku" } }
+    }
+    // Deleted offers go last, so other offers may still be made from them.
+    for b in w.script.blocks { for who in b.who { if who is .Gone(id) { w.touch(b.no, id, "") } } }
+    let left: Vec<std.json.Value> = []
+    for o in w.doc {
+        let id = plain(o.get_view("id") ?? std.json.Value.Null)
+        let gone = false
+        for b in w.script.blocks { for who in b.who { if who is .Gone(x) { if x == id { gone = true } } } }
+        if !gone { left.push(compact(o)) }
+    }
+    w.doc = move left
+    w.reindex()?
+}
+
+pub fn World.store(mut w: World, id: str, offer: std.json.Value) {
+    if w.index.lookup(id) is .Some(i) { w.doc[i] = offer.clone() }
+}
